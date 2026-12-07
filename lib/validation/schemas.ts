@@ -21,7 +21,7 @@ export const changePasswordSchema = z.object({
 });
 
 const fullName = z.string().trim().min(1).max(200);
-export const studentCode = z.string().trim().regex(STUDENT_CODE_RE, "3-20 letters or digits");
+export const studentCode = z.string().trim().regex(STUDENT_CODE_RE, "รหัสนักเรียนต้องเป็นตัวอักษรอังกฤษหรือตัวเลข 3-20 ตัว");
 
 export const createUserSchema = z.discriminatedUnion("role", [
   z.object({
