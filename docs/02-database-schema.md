@@ -1,7 +1,8 @@
 # 02 — Database Schema
 
-Status: **draft DDL for review**. It becomes real only as numbered files in `supabase/migrations/`,
-each with tests. Column lists are complete enough to implement from; minor additions are expected.
+Status: sections 3.1–3.3, 3.5 and the Day 1–2 parts of sections 4–5 describe what is **built and
+tested** (`supabase/migrations/0001`–`0005`, which are the source of truth). Section 3.4 and the
+attempt functions are still **draft DDL** for Day 3.
 
 Conventions: `uuid` primary keys (`gen_random_uuid()`), `timestamptz` everywhere, `text` + `CHECK`
 instead of enum types (easier to migrate), RLS enabled on every table, default deny.
@@ -16,7 +17,9 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
  subjects ──< questions ──< question_options        exams ─1:1─ exam_policies
                  │  └─1:1─ question_keys              │  └──< exam_staff
                  │                                    │
-                 └─(snapshot at publish)──────► exam_items ─1:1─ exam_item_keys
+                 │                                    ├──< exam_questions (working copy)
+                 │                                    └──< exam_versions (one per submission)
+                 └─(snapshot at submit)───────►            └──< exam_items ─1:1─ exam_item_keys
                                                       │
  profiles(student) ──< attempts >── exams             │
                           ├─1:1─ attempt_presence     │
@@ -24,7 +27,7 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
                           │        └─1:1─ essay_grades
                           ├──< attempt_events
                           └──< unlock_codes
- audit_logs   import_jobs   system_settings
+ audit_logs   system_settings
 ```
 
 ## 2. Migration order
@@ -34,8 +37,8 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
 | `0001_extensions_and_helpers.sql` | `pgcrypto`, `app` schema, default privileges revoked, request helpers | applied |
 | `0002_audit.sql` | `audit_logs`, append-only triggers, `app.audit`, row-change trigger | applied |
 | `0003_identity.sql` | `profiles`, `classrooms`, `classroom_students`, `subjects`, role helpers, RLS, access-token hook, login throttling | applied |
-| `0004_question_bank.sql` | `questions`, `question_options`, `question_keys`, `import_jobs` | Day 2 |
-| `0005_exams.sql` | `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_items`, `exam_item_keys`, `system_settings`, `publish_exam` | Day 2 |
+| `0004_question_bank.sql` | `questions`, `question_options`, `question_keys`, `save_question`, `import_questions`, `archive_question` | applied |
+| `0005_exams.sql` | `system_settings`, `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_questions`, `exam_versions`, `exam_items`, `exam_item_keys`, the exam and approval functions, `student_exam_list` | applied |
 | `0006_attempts.sql` | `attempts`, `attempt_presence`, `attempt_answers`, `attempt_events`, `unlock_codes`, `essay_grades` | Day 3 |
 | `0007_rpc_student.sql` | `start_attempt`, `get_attempt_paper`, `sync_attempt`, `report_violation`, `redeem_unlock_code`, `submit_attempt` | Day 3 |
 | `0008_rpc_staff.sql` | `issue_unlock_code`, `grade_essay`, `release_results`, `reinstate_attempt`, `extend_attempt`, monitor and report functions | Day 3–4 |
@@ -82,132 +85,71 @@ the app server uses the claim only for early redirects. **Authorization reads `p
 (`app.user_role()`), so deactivating an account or changing a role applies to the very next
 statement, not at the next token refresh. Nothing reads `user_metadata`, which users can edit.
 
-### 3.2 Question bank
+### 3.2 Question bank (built — `0004_question_bank.sql`)
 
-```sql
-create table public.subjects (
-  id    uuid primary key default gen_random_uuid(),
-  code  text not null unique,
-  name  text not null
-);
+| Table | Columns | Notes |
+|---|---|---|
+| `questions` | `id`, `subject_id`, `owner_id`, `type` (`mcq` / `essay`), `stem` (1–10,000 chars), `points` (0 < p ≤ 100), `difficulty` (1–5, optional), `tags text[]`, `is_archived`, `revision`, timestamps | `revision` increases on every edit. Stems are **plain text**; they are rendered as text, so no HTML sanitizer is needed. |
+| `question_options` | `id`, `question_id`, `body` (1–2,000 chars), `position` | 2–6 options per MCQ. Replaced as a set on edit. |
+| `question_keys` | `question_id` (PK), `correct_option_id`, `model_answer`, `rubric` | Secrets are in their own table so that no query on questions or options can leak them. **One** correct option per MCQ in this release. |
 
-create table public.questions (
-  id          uuid primary key default gen_random_uuid(),
-  subject_id  uuid not null references public.subjects(id),
-  owner_id    uuid not null references public.profiles(id),
-  type        text not null check (type in ('mcq','essay')),
-  stem        text not null,                 -- sanitized rich text
-  image_path  text,                          -- private storage path
-  points      numeric(6,2) not null default 1 check (points > 0),
-  difficulty  smallint check (difficulty between 1 and 5),
-  tags        text[] not null default '{}',
-  is_archived boolean not null default false,
-  created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
-);
-create index on public.questions (subject_id) where not is_archived;
-create index on public.questions using gin (tags);
+Staff may `SELECT` all three; nobody may write them directly. Writes go through:
 
-create table public.question_options (
-  id          uuid primary key default gen_random_uuid(),
-  question_id uuid not null references public.questions(id) on delete cascade,
-  body        text not null,
-  position    smallint not null,
-  unique (question_id, position)
-);
+| Function | Caller | Behaviour |
+|---|---|---|
+| `save_question(p_id, p_question jsonb)` | owner, admin | Create (`p_id` null) or replace. Validates type, stem, points, 2–6 non-empty options, exactly one correct option, no options on an essay. Archived questions cannot be edited. |
+| `import_questions(p_subject_id, p_questions jsonb)` | staff | 1–200 questions in one transaction with the same validation; one invalid question rolls back all of them. |
+| `archive_question(p_id, p_archived)` | owner, admin | Soft delete / restore. Frozen exam versions are unaffected. |
 
--- Secrets are in their own table so that no query on questions/options can leak them.
-create table public.question_keys (
-  question_id        uuid primary key references public.questions(id) on delete cascade,
-  correct_option_ids uuid[],                 -- mcq
-  model_answer       text,                   -- essay
-  rubric             text                    -- essay
-);
+Validation failures raise SQLSTATE `22023` with a reason code as the message (for example
+`QUESTION_ANSWER_COUNT`); the API passes it to the client as `error.details.reason`.
 
-create table public.import_jobs (
-  id           uuid primary key default gen_random_uuid(),
-  kind         text not null check (kind in ('questions','students')),
-  uploaded_by  uuid not null references public.profiles(id),
-  file_path    text not null,
-  status       text not null check (status in ('validated','committed','failed')),
-  total_rows   int  not null default 0,
-  error_rows   jsonb not null default '[]',
-  created_at   timestamptz not null default now()
-);
+Not built: images on questions (no storage bucket yet), spreadsheet question import, `import_jobs`.
+
+### 3.3 Exams, approval and versions (built — `0005_exams.sql`)
+
+| Table | Columns | Notes |
+|---|---|---|
+| `system_settings` | one row: the default unlock policy | Copied into `exam_policies` when an exam is created. |
+| `exams` | `id`, `subject_id`, `title`, `instructions`, `created_by`, `status`, `opens_at`, `closes_at`, `duration_minutes`, `shuffle_questions`, `shuffle_options`, `result_visibility` (`total` / `per_item`), `results_release_at`, `results_released_at`, `approved_version_id`, timestamps | Schedule columns are nullable while drafting and required at submission. |
+| `exam_policies` | `exam_id` (PK), `max_unlocks` (0–3), `unlock_code_ttl_seconds` (60–900), `unlock_issuers` (`exam_staff` / `admin_only`), `require_fullscreen`, `heartbeat_gap_action` (`flag` / `lock`), `heartbeat_gap_seconds` (30–600) | Written by Academic Admin only. The `CHECK` caps `max_unlocks` at 3 for everyone. |
+| `exam_staff` | `exam_id`, `teacher_id`, `duty` (`owner` / `proctor` / `grader`) | The creator is inserted as `owner`. Assigning proctors and graders is Day 3–4. |
+| `exam_classrooms` | `exam_id`, `classroom_id` | |
+| `exam_questions` | `exam_id`, `question_id`, `position`, `points` | **Working copy** of the paper: references to bank questions. Editable only in `draft` / `returned`. |
+| `exam_versions` | `id`, `exam_id`, `version_no`, `status` (`pending` / `approved` / `returned` / `withdrawn` / `superseded`), `settings jsonb`, `item_count`, `total_points`, `submitted_by/at`, `reviewed_by/at`, `review_note` | One row per submission. Never edited apart from its review fields; never deleted. |
+| `exam_items` | `id`, `exam_version_id`, `source_question_id`, `position`, `type`, `points`, `content jsonb` | Frozen paper of one version. `content` is `{ stem, options: [{ id, body }] }` with **new** option ids; it holds no key data. |
+| `exam_item_keys` | `exam_item_id` (PK), `correct_option_id`, `model_answer`, `rubric` | Key of the frozen item, pointing at the frozen option id. |
+
+Exam status:
+
+```
+draft ──submit──► pending_approval ──approve──► approved ──► closed (Day 3)
+  ▲                    │   └──────return (reason)──► returned ──submit──► pending_approval
+  └────── reopen ──────┴──────────── reopen (approval withdrawn) ◄── approved
 ```
 
-### 3.3 Exams
+- The working copy can be edited only in `draft` and `returned`. To change an exam that is waiting
+  or approved, the owner (or an admin) calls `reopen_exam`: the version becomes `withdrawn`, the exam
+  returns to `draft`, students no longer see it, and it must be submitted and approved again.
+- Each `submit_exam` creates the next `version_no` and copies the paper, so what the admin approves
+  is exactly what students will sit, and later edits to the bank do not change it.
+- Day 3 must refuse `reopen_exam` once any attempt exists for the approved version.
 
-```sql
-create table public.exams (
-  id                  uuid primary key default gen_random_uuid(),
-  subject_id          uuid not null references public.subjects(id),
-  title               text not null,
-  instructions        text,
-  created_by          uuid not null references public.profiles(id),
-  status              text not null default 'draft'
-                        check (status in ('draft','published','closed','archived')),
-  opens_at            timestamptz not null,
-  closes_at           timestamptz not null,
-  duration_minutes    int not null check (duration_minutes between 1 and 600),
-  shuffle_questions   boolean not null default true,
-  shuffle_options     boolean not null default true,
-  published_at        timestamptz,
-  results_released_at timestamptz,
-  created_at          timestamptz not null default now(),
-  check (closes_at > opens_at)
-);
-create index on public.exams (status, opens_at);
+| Function | Caller | Behaviour |
+|---|---|---|
+| `save_exam(p_id, p_exam jsonb)` | owner, admin | Create a draft (with its policy and owner row) or update details, schedule and result settings. |
+| `set_exam_questions(p_exam_id, p_items jsonb)` | owner, admin | Replace the ordered paper (≤ 300, no duplicates, no archived or unknown questions). |
+| `set_exam_classrooms(p_exam_id, p_classroom_ids)` | owner, admin | Replace the assigned classrooms. |
+| `submit_exam(p_exam_id)` | owner, admin | Requires questions, classrooms, a schedule that ends in the future and fits the duration, no archived question, a key for every MCQ. Snapshots into a new version; status `pending_approval`. |
+| `review_exam(p_exam_id, p_decision, p_note)` | **admin only** | `approve` or `return`; returning requires a reason of at least 3 characters. Only for `pending_approval`. |
+| `reopen_exam(p_exam_id)` | owner, admin | See above. |
+| `archive_exam(p_exam_id)` | owner, admin | Hides a draft or returned exam. |
+| `set_exam_policy`, `set_default_exam_policy` | **admin only** | Validated ranges; audit-logged. |
+| `student_exam_list()` | student | Approved exams for the caller's classrooms: id, title, subject name, times, duration, item count, server time. No paper content. |
 
--- Written by Academic Admin only. Teachers can read, not change.
-create table public.exam_policies (
-  exam_id                 uuid primary key references public.exams(id) on delete cascade,
-  max_unlocks             smallint not null default 3 check (max_unlocks between 0 and 3),
-  unlock_code_ttl_seconds int      not null default 300 check (unlock_code_ttl_seconds between 60 and 900),
-  unlock_issuers          text     not null default 'exam_staff'
-                            check (unlock_issuers in ('exam_staff','admin_only')),
-  require_fullscreen      boolean  not null default true,
-  heartbeat_gap_action    text     not null default 'flag'
-                            check (heartbeat_gap_action in ('flag','lock')),
-  heartbeat_gap_seconds   int      not null default 60,
-  updated_by              uuid references public.profiles(id),
-  updated_at              timestamptz not null default now()
-);
--- system_settings holds one row of the same columns: the default copied into
--- exam_policies when an exam is created.
-
-create table public.exam_staff (
-  exam_id    uuid not null references public.exams(id) on delete cascade,
-  teacher_id uuid not null references public.profiles(id),
-  duty       text not null check (duty in ('owner','proctor','grader')),
-  primary key (exam_id, teacher_id, duty)
-);
-
-create table public.exam_classrooms (
-  exam_id      uuid not null references public.exams(id) on delete cascade,
-  classroom_id uuid not null references public.classrooms(id),
-  primary key (exam_id, classroom_id)
-);
-
--- Frozen copy of the paper, created by publish_exam().
-create table public.exam_items (
-  id                 uuid primary key default gen_random_uuid(),
-  exam_id            uuid not null references public.exams(id) on delete cascade,
-  source_question_id uuid references public.questions(id) on delete set null,
-  position           int  not null,
-  type               text not null check (type in ('mcq','essay')),
-  points             numeric(6,2) not null,
-  content            jsonb not null,   -- { stem, image_path, options:[{id, body}] }  no key data
-  unique (exam_id, position)
-);
-
-create table public.exam_item_keys (
-  exam_item_id       uuid primary key references public.exam_items(id) on delete cascade,
-  correct_option_ids uuid[],
-  model_answer       text,
-  rubric             text
-);
-```
+Another teacher's exam is reported as not found (`P0002`), not as forbidden. State conflicts raise
+`55000` with a reason code (`EXAM_NOT_EDITABLE`, `EXAM_NOT_PENDING`, `EXAM_NOT_REOPENABLE`).
+Every function writes `audit_logs`.
 
 ### 3.4 Attempts
 
@@ -336,28 +278,32 @@ Helpers (in schema `app`, `STABLE`):
 
 - `app.user_role()` → role of the caller's active profile (null if missing or deactivated)
 - `app.is_admin()`, `app.is_staff()`
-- `app.is_exam_staff(exam_id)` → the caller has a row in `exam_staff`
+- `app.can_view_exam(exam_id)` → the caller is an admin, the creator, or has a row in `exam_staff`
+- `app.can_view_version(version_id)` → the same test through the version's exam
 
 | Table | student | teacher | academic_admin |
 |---|---|---|---|
 | `profiles` | own row (read) | own row and all student profiles (read) | all; no delete, accounts are deactivated |
 | `classrooms`, `classroom_students` | own membership (read) | read | all |
 | `subjects` | read | read | all |
-| `questions`, `question_options` | **none** | read all, write own | all |
-| `question_keys` | **none** | same as the parent question | all |
-| `exams` | **none** (via RPC only) | read; write if owner and `draft` | all |
-| `exam_policies` | none | read | all |
-| `exam_staff`, `exam_classrooms` | none | read; write if owner | all |
-| `exam_items` | **none** (via RPC only) | read if exam staff | all |
-| `exam_item_keys` | **none** | read if exam staff | all |
+| `questions`, `question_options` | **none** | read all; write own through functions | read; write through functions |
+| `question_keys` | **none** | read | read |
+| `exams`, `exam_questions`, `exam_versions` | **none** (via RPC only) | read own / staffed; write own through functions while `draft` or `returned` | read all; write through functions |
+| `exam_policies`, `system_settings` | none | read | read; write through admin-only functions |
+| `exam_staff`, `exam_classrooms` | none | read own / staffed | read all |
+| `exam_items` | **none** (via RPC only) | read if exam staff | read |
+| `exam_item_keys` | **none** | read if exam staff | read |
 | `attempts`, `attempt_answers`, `attempt_events`, `attempt_presence` | **none** (via RPC only) | read if exam staff | read |
 | `unlock_codes` | none | none (via RPC only) | none (via RPC only) |
 | `essay_grades` | none | read if exam staff; write via RPC | read |
 | `audit_logs` | none | none | read |
-| `import_jobs` | none | own | all |
 
 Students have no direct table access to anything exam-related. Everything they see comes back from a
 function that picks its columns explicitly.
+
+For the question-bank and exam tables no API role holds `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE`
+at all: staff read through RLS and write only through the functions in section 3. This is checked by
+`tests/db/exam-rls.test.ts`.
 
 ## 5. RPC functions
 
@@ -369,7 +315,7 @@ authenticated`. Each one begins by checking `auth.uid()` and the role claim, and
 
 | Function | Behaviour |
 |---|---|
-| `start_attempt(exam_id)` | Checks: exam published, inside the window, student is in an assigned classroom. Inserts with `ON CONFLICT (exam_id, student_id) DO NOTHING`, then returns the existing or new attempt. On re-entry it rotates `session_id` and logs `resumed`. |
+| `start_attempt(exam_id)` | Checks: exam approved, inside the window, student is in an assigned classroom. Inserts with `ON CONFLICT (exam_id, student_id) DO NOTHING`, then returns the existing or new attempt. On re-entry it rotates `session_id` and logs `resumed`. |
 | `get_attempt_paper(attempt_id)` | Returns items from `exam_items` in shuffled order, the saved answers, and `status`, `deadline_at`, `server_now`. Never joins `exam_item_keys`. |
 | `sync_attempt(attempt_id, session_id, answers jsonb)` | Rejects if not owner, wrong session, status ≠ `in_progress`, or past deadline + 5 s. Upserts all answers in one statement with `WHERE excluded.client_seq > attempt_answers.client_seq`. Updates presence. Evaluates the heartbeat gap. Finalizes if the deadline has passed. Returns `status`, `server_now`, `deadline_at`, and the accepted sequence numbers. |
 | `report_violation(attempt_id, session_id, type, client_event_id, detail)` | Inserts the event (duplicate `client_event_id` is a no-op). If `in_progress`: when `unlock_count >= max_unlocks` → `suspended`, otherwise → `locked`. Already locked or suspended: event recorded, no state change. |
@@ -377,11 +323,10 @@ authenticated`. Each one begins by checking `auth.uid()` and the role claim, and
 | `submit_attempt(attempt_id, idempotency_key)` | Already submitted → returns the stored result. Otherwise sets `submitted`, grades MCQ against `exam_item_keys`, writes `auto_points` and `auto_score`. Allowed from `in_progress` and `locked`; not from `suspended`. |
 | `get_attempt_result(attempt_id)` | Returns scores only when `results_released_at` is set. |
 
-### Staff
+### Staff (attempt-related, Day 3–4; question and exam functions are in sections 3.2–3.3)
 
 | Function | Caller | Behaviour |
 |---|---|---|
-| `publish_exam(exam_id)` | owner, admin | Validates the paper, snapshots into `exam_items` / `exam_item_keys`, sets `published`. |
 | `issue_unlock_code(attempt_id)` | per `unlock_issuers` | Requires status `locked`. Revokes any live code, stores the hash, returns the plaintext code **once**. |
 | `grade_essay(attempt_id, exam_item_id, points, feedback)` | grader, owner, admin | Requires a submitted attempt and `points <= item.points`. Upserts the grade and recomputes `manual_score`. |
 | `release_results(exam_id)` | owner, admin | Sets `results_released_at`. |
@@ -392,7 +337,7 @@ authenticated`. Each one begins by checking `auth.uid()` and the role claim, and
 
 Every state-changing function writes `attempt_events` and/or `audit_logs` in the same transaction.
 
-## 6. Storage buckets (all private)
+## 6. Storage buckets (all private) — planned, none created yet
 
 | Bucket | Content | Access |
 |---|---|---|

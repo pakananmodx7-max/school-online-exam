@@ -51,7 +51,7 @@ There is no self-registration. Accounts are created by the admin roster import.
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/student/exams` | S | Exams assigned to the student's classrooms: `id, title, subject, opens_at, closes_at, duration_minutes, attempt_status`. |
+| GET | `/api/student/exams` | S | **Built.** Approved exams for the student's classrooms: `{ server_now, items: [{ id, title, subject_name, opens_at, closes_at, duration_minutes, item_count }] }`. `attempt_status` is added on Day 3. The other rows of this table are Day 3–4. |
 | POST | `/api/student/exams/{examId}/attempt` | S | Start or resume. Idempotent. |
 | GET | `/api/student/attempts/{id}` | S | Paper, saved answers and state. |
 | POST | `/api/student/attempts/{id}/sync` | S | Autosave + heartbeat. |
@@ -163,30 +163,83 @@ Repeating the call, with the same or a different key, returns the same body. No 
 
 ## 4. Teacher
 
+T = teacher, A = academic admin, T* = teacher who staffs the exam. "owner" = the creator.
+
+### Built (Day 2)
+
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET, POST | `/api/teacher/questions` | T, A | List (filter by subject, type, tag, text; cursor paging) / create. |
-| GET, PATCH, DELETE | `/api/teacher/questions/{id}` | owner, A | Read with key / update / archive. |
-| POST | `/api/teacher/questions/media` | T, A | Returns a signed upload URL for an image (type and size checked). |
-| POST | `/api/teacher/questions/import` | T, A | Multipart CSV/XLSX. Dry run: returns `job_id`, counts and per-row errors. Writes nothing to the bank. |
-| POST | `/api/teacher/questions/import/{jobId}/commit` | uploader, A | Inserts all valid rows in one transaction. |
-| GET | `/api/teacher/questions/import/template` | T, A | Download the import template. |
-| GET, POST | `/api/teacher/exams` | T, A | List / create draft. |
-| GET, PATCH, DELETE | `/api/teacher/exams/{id}` | owner, A | Edit schedule and settings while `draft`. |
-| PUT | `/api/teacher/exams/{id}/items` | owner, A | Set the ordered question list and points. |
-| PUT | `/api/teacher/exams/{id}/classrooms` | owner, A | Assign classrooms. |
+| GET | `/api/teacher/lookups` | T, A | Active subjects and classrooms (with student counts) for pickers. |
+| GET, POST | `/api/teacher/questions` | T, A | List (`subject_id`, `type`, `q`, `mine=1`, `archived=1`, `page`, `page_size` ≤ 100) / create. |
+| GET, PATCH, DELETE | `/api/teacher/questions/{id}` | read: T, A; write: owner, A | Read with key / replace / archive. |
+| POST | `/api/teacher/questions/import/parse` | T, A | Preview only. JSON `{ text }` (≤ 400,000 chars) or multipart `file` (`.docx`, ≤ 5 MB). Writes nothing. |
+| POST | `/api/teacher/questions/import/commit` | T, A | `{ subject_id, questions[1..200], exam_id? }`. All or nothing. With `exam_id`, appends to that draft exam. |
+| GET, POST | `/api/teacher/exams` | T, A | List (`status`, `mine=1`; teachers get their own, admins get all) / create a draft. |
+| GET, PATCH, DELETE | `/api/teacher/exams/{id}` | owner, A | Detail with paper, classrooms, versions and policy / update while `draft` or `returned` / archive. |
+| PUT | `/api/teacher/exams/{id}/questions` | owner, A | `{ items: [{ question_id, points? }] }` — the whole ordered paper. |
+| PUT | `/api/teacher/exams/{id}/classrooms` | owner, A | `{ classroom_ids }`. |
+| POST | `/api/teacher/exams/{id}/submit` | owner, A | Freeze a version and send for approval. |
+| POST | `/api/teacher/exams/{id}/reopen` | owner, A | Back to draft; an approval is withdrawn. |
+| GET | `/api/teacher/exams/{id}/versions/{versionId}` | owner, T*, A | Frozen paper of one version, with its key. |
+
+Refusals carry a reason code: `400 VALIDATION_ERROR` or `409 CONFLICT` with
+`error.details.reason`, for example `EXAM_NO_CLASSROOMS`, `EXAM_WINDOW_PAST`, `EXAM_NOT_EDITABLE`.
+The list of codes and their Thai text is in `lib/exams/labels.ts`. Another teacher's exam answers
+`404`.
+
+#### Question import
+
+Two sources, text only: pasted text and Word (`.docx`). `.doc` is refused with an explanation.
+
+Accepted layout (see `lib/questions/parse.ts`): a question starts with a number (`1.`, `1)`,
+`ข้อ 1`, Thai digits); choices are labelled ก–ฉ or A–F, one per line or several on a line; the answer
+is marked with `*` on the choice or an answer line (`เฉลย: ข`, `ตอบ ข`, `Answer: B`); points with
+`คะแนน: 2` or `(2 คะแนน)`; a question without choices is an essay, with optional `แนวคำตอบ:` and
+`เกณฑ์:` lines. In Word files, automatic numbering is reconstructed.
+
+`parse` returns:
+
+```json
+{ "data": {
+  "source":  { "kind": "docx", "images": 2, "equations": 1, "tables": 0, "unlabelled_list_items": 0 },
+  "summary": { "found": 40, "ready": 37, "need_fixing": 3, "unparsed_lines": 1, "missing_numbers": [12] },
+  "questions": [ { "number": 1, "line": 3, "type": "mcq", "stem": "…", "points": 1,
+                   "options": [ { "label": "ก", "body": "…", "is_correct": false } ],
+                   "model_answer": null, "rubric": null,
+                   "issues": [ { "level": "error", "code": "NO_ANSWER", "message": "…" } ] } ],
+  "unparsed": [ { "line": 1, "text": "…" } ]
+} }
+```
+
+Nothing is dropped silently:
+
+- a picture or an equation is replaced in place by the marker `[รูปภาพที่นำเข้าไม่ได้]` /
+  `[สมการที่นำเข้าไม่ได้]`, counted in `source`, and raises an `error` issue on that question;
+- `commit` refuses any question that still contains a marker, so the teacher must rewrite or remove it;
+- lines that belong to no question are returned in `unparsed`; gaps in numbering in `missing_numbers`;
+- tables and list styles that cannot be reproduced are counted so the page can warn.
+
+Not built: spreadsheet question import, images on questions.
+
+### Planned (Day 3–4)
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
 | PUT | `/api/teacher/exams/{id}/staff` | owner, A | Assign proctors and graders. |
-| POST | `/api/teacher/exams/{id}/publish` | owner, A | Validate and snapshot. |
 | POST | `/api/teacher/exams/{id}/close` | owner, A | Close early; open attempts are finalized. |
 | GET | `/api/teacher/exams/{id}/monitor` | T*, A | Live table: student, status, last seen, unlocks used, violation count, answered count. Polled every 5 s. |
 | GET | `/api/teacher/attempts/{id}/events` | T*, A | Event history for one attempt. |
 | POST | `/api/teacher/attempts/{id}/unlock-code` | T* or A, per policy | Issue a one-time code. |
-| GET | `/api/teacher/exams/{id}/grading` | grader, A | Essay items with progress counts. |
-| GET | `/api/teacher/exams/{id}/grading/items/{itemId}` | grader, A | Answers for one item with rubric; student names hidden unless `?reveal=1` (audit-logged). |
-| PUT | `/api/teacher/grading/{attemptId}/{itemId}` | grader, A | Body `{ points, feedback }`. |
+| GET | `/api/teacher/exams/{id}/grading` | grader, A | Essay answers ordered by classroom, then student; names shown; progress counts. |
+| PUT | `/api/teacher/grading/{attemptId}/{itemId}` | grader, A | Body `{ points, feedback }`; can be saved and continued later. |
 | POST | `/api/teacher/exams/{id}/release` | owner, A | Release results to students. |
 | GET | `/api/teacher/exams/{id}/report` | T*, A | Score table, statistics, item analysis. |
 | GET | `/api/teacher/exams/{id}/export?format=csv\|xlsx&kind=scores\|answers\|violations` | T*, A | File download; audit-logged. |
+
+Result publication (settings stored on Day 2, screens on Day 4): `result_visibility` is `total`
+(total score only) or `per_item` (score per question, never the correct answers);
+`results_release_at` hides results until that time, or until staff release them when empty; while any
+essay is ungraded the result is labelled as not final.
 
 ### POST `/api/teacher/attempts/{id}/unlock-code`
 
@@ -198,23 +251,6 @@ Response `201`:
 
 The code is shown once and cannot be fetched again. Issuing again revokes the earlier code.
 Errors: `409 INVALID_STATE` (attempt not locked), `403 FORBIDDEN` (policy is `admin_only`).
-
-### Import file format (questions)
-
-| Column | Required | Notes |
-|---|---|---|
-| `subject_code` | yes | Must exist |
-| `type` | yes | `mcq` or `essay` |
-| `stem` | yes | |
-| `option_1` … `option_6` | mcq: at least 2 | |
-| `correct` | mcq | Option number(s), e.g. `2` or `1,3` |
-| `points` | no | Default 1 |
-| `difficulty` | no | 1–5 |
-| `tags` | no | Separated by `;` |
-| `model_answer`, `rubric` | essay, optional | |
-
-Limits: 5 MB, 2,000 rows. Cells starting with `=`, `+`, `-` or `@` are treated as text on import and
-prefixed with `'` on export.
 
 ## 5. Academic Admin
 
@@ -229,8 +265,9 @@ prefixed with `'` on export.
 | POST | `/api/admin/users/import/commit` | JSON `{ academic_year, rows }`, at most 50 rows per call; the page sends batches in turn. Re-sending is safe. |
 | GET, POST, PATCH | `/api/admin/classrooms[/{id}]` | Manage classrooms and membership. |
 | GET, POST, PATCH | `/api/admin/subjects[/{id}]` | Manage subjects. |
-| GET, PUT | `/api/admin/settings/exam-policy` | Default unlock policy for new exams. |
-| GET, PUT | `/api/admin/exams/{id}/policy` | Per-exam policy: `max_unlocks` (0–3), `unlock_code_ttl_seconds`, `unlock_issuers`, `require_fullscreen`, `heartbeat_gap_action`. |
+| GET, PUT | `/api/admin/settings/exam-policy` | Default unlock policy for new exams. **Built.** |
+| POST | `/api/admin/exams/{id}/review` | `{ decision: "approve", note? }` or `{ decision: "return", note }` (reason required). Only while `pending_approval`; otherwise `409`. **Built.** |
+| GET, PUT | `/api/admin/exams/{id}/policy` | Per-exam policy: `max_unlocks` (0–3), `unlock_code_ttl_seconds`, `unlock_issuers`, `require_fullscreen`, `heartbeat_gap_action`, `heartbeat_gap_seconds`. **Built.** |
 | POST | `/api/admin/attempts/{id}/reinstate` | Body `{ reason }`. Suspended → in progress. |
 | POST | `/api/admin/attempts/{id}/extend` | Body `{ seconds, reason }`. |
 | POST | `/api/admin/attempts/{id}/finalize` | Body `{ reason }`. Accept a suspended attempt as submitted with its saved answers. |

@@ -1,3 +1,5 @@
+import { REASONS_TH } from "@/lib/exams/labels";
+
 export type ApiFailure = { code: string; message: string; details?: unknown };
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiFailure };
 
@@ -35,7 +37,15 @@ const MESSAGES_TH: Record<string, string> = {
   INTERNAL: "เกิดข้อผิดพลาด กรุณาลองใหม่",
 };
 
+/** The server's reason code for a validation or state error, if it sent one. */
+export function errorReason(error: ApiFailure): string | null {
+  const reason = (error.details as { reason?: unknown } | null | undefined)?.reason;
+  return typeof reason === "string" ? reason : null;
+}
+
 export function errorText(error: ApiFailure): string {
+  const reason = errorReason(error);
+  if (reason && REASONS_TH[reason]) return REASONS_TH[reason];
   return MESSAGES_TH[error.code] ?? MESSAGES_TH.INTERNAL;
 }
 

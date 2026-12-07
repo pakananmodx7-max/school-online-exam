@@ -1,7 +1,8 @@
 # 04 — Security Model
 
-Status: **proposed**. Each control below has a test listed in section 8; a control is not considered
-in place until that test passes.
+Status: controls for identity, the question bank and exam approval are **built and tested**; the
+exam runtime (sections 6 and most of 7) is still **proposed** until Day 3. Each control has a test
+listed in section 8; a control is not considered in place until that test passes.
 
 ## 1. Trust boundaries
 
@@ -54,7 +55,10 @@ No secret has a `NEXT_PUBLIC_` name. `.env*` files are git-ignored; `.env.exampl
 ## 5. Answer-key confidentiality
 
 - Keys, model answers and rubrics are in `question_keys` and `exam_item_keys`, separate from content.
-- Students have no `SELECT` on any question or exam table.
+- Students have no `SELECT` on any question or exam table, and no API role can write them directly.
+- A frozen exam item's `content` holds only the stem and options, with option ids generated at
+  submission, so the ids in the bank (and the bank's key) say nothing about the paper.
+- Staff see keys only for exams they created or staff; another teacher's exam is reported as not found.
 - `get_attempt_paper` is the single student read path and does not reference a key table.
 - Scores and correctness are never returned by `sync` or `submit`. Results appear only after release.
 - Option IDs are random UUIDs and option order is shuffled, so neither position nor ID hints at the
@@ -63,6 +67,15 @@ No secret has a `NEXT_PUBLIC_` name. `.env*` files are git-ignored; `.env.exampl
   a student response by accident without a type error.
 
 ## 6. Anti-cheating enforcement
+
+### 6.0 Exam approval (built)
+
+- Only an Academic Admin can approve or return an exam (`review_exam` checks the role in the
+  database; the route also requires it). Returning requires a reason.
+- A teacher cannot edit an exam that is waiting for approval or approved. `reopen_exam` is the only
+  way back to an editable state, and it withdraws the approval, so nothing reaches students without
+  being approved in exactly the form they will see.
+- Every submission is kept as a numbered version with who submitted, who reviewed, when, and the note.
 
 ### 6.1 What the browser does and what the server does
 
@@ -127,9 +140,9 @@ the school's exam procedure.
 | Replay or double submit | `client_seq` on answers, `client_event_id` on violations, `idempotency_key` on submit. |
 | Race conditions on unlock count | `SELECT … FOR UPDATE` on the attempt row in every state-changing function. |
 | SQL injection | Parameterized RPC calls only; no dynamic SQL in functions; `search_path = ''`. |
-| XSS through question or essay text | Rich text sanitized on write (allow-list) and rendered through a sanitizer; essays rendered as plain text. CSP with nonces, no inline script. |
+| XSS through question or essay text | Question and essay text is plain text, stored as typed and rendered as text nodes (no HTML rendering anywhere). CSP with nonces is Day 5. |
 | CSRF | SameSite cookies, `Origin` check, JSON-only bodies. |
-| Malicious upload | Type and size checks, files parsed on the server, private buckets, formula-injection escaping on export. |
+| Malicious upload | Type and size checks; files are parsed on the server and never stored. Word import reads two XML parts only, stops decompressing past a fixed size (zip-bomb guard) and never follows external references. Formula-injection escaping on export (Day 4). |
 | Credential stuffing | Turnstile, per-identifier limits, Supabase Auth limits. |
 | Bots and scanners | Cloudflare WAF managed rules. Rate rules keyed per session, with the school's egress IPs allow-listed, because all students share an address. |
 | Origin bypass | Vercel deployment accepts traffic only with the Cloudflare-set secret header; preview deployments protected. |
@@ -141,7 +154,7 @@ the school's exam procedure.
 
 | # | Test | Level |
 |---|---|---|
-| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | Data API |
+| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | Data API — **passing for the question and exam tables** (`tests/db/exam-rls.test.ts`, which also covers writes and staff functions); `attempts*` on Day 3 |
 | 2 | `get_attempt_paper` output contains no key, rubric or model-answer field or value | Integration |
 | 3 | Student A cannot read, sync, submit or unlock student B's attempt | Integration |
 | 4 | `sync` is refused when locked, suspended, submitted, after the deadline, or with a stale session | Integration |
@@ -150,12 +163,14 @@ the school's exam procedure.
 | 7 | Unlock code: wrong code, expired code, reused code, another attempt's code, sixth try — all refused | Integration |
 | 8 | 20 parallel `redeem_unlock_code` calls with a valid code produce exactly one unlock | Integration |
 | 9 | 20 parallel `submit` calls produce one submission and one grade | Integration |
-| 10 | Teacher cannot issue a code for an exam they do not staff; teacher cannot write `exam_policies` | Integration |
+| 10 | Teacher cannot issue a code for an exam they do not staff; teacher cannot write `exam_policies` | Integration — **policy part passing**; code issuing on Day 3 |
 | 11 | Changing the client clock or sending fake timestamps does not extend the attempt | Integration |
 | 12 | Each role is refused on the other roles' routes | Integration — **passing** |
 | 13 | `UPDATE` / `DELETE` on `audit_logs` and `attempt_events` fails for every API role | Data API — **passing for `audit_logs`**; `attempt_events` on Day 3 |
 | 14 | Built client bundle contains no service-role key | CI script — **passing** |
 | 15 | Full lock → code → unlock → fourth violation → suspended flow in a real browser | Playwright |
+| 16 | Approval workflow: teacher cannot approve; return needs a reason; no edits while pending or approved; reopening forces re-approval; versions are kept; bank edits do not change a frozen version; frozen content holds no key | Integration — **passing** (`tests/api/exam-approval.test.ts`) |
+| 17 | Question import: all-or-nothing; content that could not be imported is marked and cannot be saved; database rules hold when the API is bypassed | Integration — **passing** (`tests/api/question-import.test.ts`) |
 
 Database tests run with Vitest against the real Data API using real signed-in users of each role,
 instead of pgTAP as first planned: this exercises the same path an attacker would use, including the
