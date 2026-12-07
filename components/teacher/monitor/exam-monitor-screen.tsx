@@ -6,7 +6,7 @@ import { api, errorReason, errorText } from "@/lib/client/api";
 import { EXAM_STATUS, formatDateTime } from "@/lib/exams/labels";
 import type { ExamMonitor, IssuedCode, MonitorStudent } from "@/lib/exams/types";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/layout";
 import { Alert, EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -158,6 +158,14 @@ export function ExamMonitorScreen({ examId }: { examId: string }) {
           ← กลับไปหน้าข้อสอบ
         </Link>
       </p>
+      <nav aria-label="หน้าที่เกี่ยวข้องกับการสอบนี้" className="flex flex-wrap gap-2">
+        <LinkButton href={`/teacher/exams/${exam.id}/readiness`} variant="secondary" size="sm">
+          ความพร้อมของอุปกรณ์
+        </LinkButton>
+        <LinkButton href={`/teacher/exams/${exam.id}/grading`} variant="secondary" size="sm">
+          ตรวจข้อสอบและประกาศผล
+        </LinkButton>
+      </nav>
       <PageHeader
         title={`ควบคุมการสอบ: ${exam.title}`}
         description={`${formatDateTime(exam.opens_at)} – ${formatDateTime(exam.closes_at)} · ${exam.duration_minutes} นาที · ${exam.item_count} ข้อ`}

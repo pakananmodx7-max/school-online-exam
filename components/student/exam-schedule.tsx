@@ -25,7 +25,16 @@ function EntryAction({ exam, phase }: { exam: StudentExam; phase: Phase }) {
     return <div className="mt-4"><Badge>การสอบถูกยกเลิก</Badge></div>;
   }
   if (status === "submitted") {
-    return <div className="mt-4"><Badge tone="success">ส่งข้อสอบแล้ว</Badge></div>;
+    return (
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Badge tone="success">ส่งข้อสอบแล้ว</Badge>
+        {exam.result_available ? (
+          <LinkButton href={`/student/exams/${exam.id}/result`} variant="secondary">ดูผลสอบ</LinkButton>
+        ) : (
+          <span className="text-sm text-ink-muted">ยังไม่ประกาศผล</span>
+        )}
+      </div>
+    );
   }
   if (status === "suspended") {
     return (
@@ -153,6 +162,10 @@ export function ExamSchedule() {
 
   return (
     <div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 py-3">
+        <p className="min-w-0 break-words text-base text-ink">ตรวจความพร้อมของอุปกรณ์ก่อนวันสอบ</p>
+        <LinkButton href="/student/device-check" variant="secondary">ตรวจอุปกรณ์</LinkButton>
+      </div>
       <div className="mb-3 flex justify-end">{refresh}</div>
       {body}
     </div>

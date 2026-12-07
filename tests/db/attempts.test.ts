@@ -276,27 +276,41 @@ describe("5. the server clock decides", () => {
 });
 
 describe("6. dropping out and coming back", () => {
-  it("re-entering keeps the answers and replaces the old session", async () => {
+  it("re-entering (refresh, reopened browser, another device) locks the attempt, keeps the answers and replaces the old session", async () => {
     const s = await scene();
     const [m1] = await key(s);
     await sync(s, [{ item_id: m1.id, option_id: m1.options[2].id, seq: 1 }]);
     const oldSession = s.session;
+    // (A doubled start request in the first seconds is not a re-entry; move past that.)
+    await sql("update public.attempts set started_at = started_at - interval '1 minute' where id = $1", [s.attemptId]);
 
     const again = await rpc(s.student, "start_attempt", { p_exam_id: s.exam.id });
-    expect(again).toMatchObject({ ok: true, resumed: true, attempt_id: s.attemptId, status: "in_progress" });
+    expect(again).toMatchObject({ ok: true, resumed: true, attempt_id: s.attemptId, status: "locked", unlocks_used: 0 });
     expect(again.session_id).not.toBe(oldSession);
+    expect(await row(s)).toMatchObject({ status: "locked", violation_count: 1 });
+    expect(await events(s)).toEqual(expect.arrayContaining(["page_reentry", "locked", "resumed"]));
+
+    // The browser's own late report of the same refresh is recorded but is not a second violation.
     s.session = again.session_id;
+    expect((await violate(s)).status).toBe("locked");
+    expect(await row(s)).toMatchObject({ status: "locked", violation_count: 1 });
+
+    // The teacher's code is the only way back; the answers are all there.
+    const { code } = await issue(s);
+    const unlocked = await redeem(s, code);
+    expect(unlocked).toMatchObject({ ok: true, status: "in_progress", unlocks_used: 1 });
+    s.session = unlocked.session_id;
     const p = await paper(s);
     expect(p.answers).toEqual([{ item_id: m1.id, option_id: m1.options[2].id, text: null, seq: 1 }]);
 
-    // The other browser is now refused everywhere, and that is recorded.
+    // The other browser is refused everywhere, and that is recorded.
     const stale = await sync(s, [{ item_id: m1.id, option_id: m1.options[0].id, seq: 2 }], oldSession);
     expect(stale).toMatchObject({ ok: false, reason: "SESSION_REPLACED", accepted: [] });
     expect((await paper(s, oldSession)).reason).toBe("SESSION_REPLACED");
     expect((await paper(s, oldSession)).items).toBeUndefined();
     expect((await violate(s, "tab_hidden", oldSession)).reason).toBe("SESSION_REPLACED");
     expect(await events(s)).toContain("session_takeover");
-    expect(await row(s)).toMatchObject({ status: "in_progress", violation_count: 0 });
+    expect(await row(s)).toMatchObject({ status: "in_progress", violation_count: 1 });
     expect((await answers(s))[0].selected_option_id).toBe(m1.options[2].id);
   });
 
@@ -340,8 +354,12 @@ describe("7–8. tab switching and leaving fullscreen", () => {
     await violate(s, "tab_hidden", s.session, id);
     await violate(s, "tab_hidden", s.session, id);
     expect(await row(s)).toMatchObject({ status: "locked", violation_count: 1 });
+    // Policy since Day 4: one lock is one violation. What arrives while the attempt is
+    // already locked is kept in the history but does not count again.
     await violate(s, "window_blur");
-    expect(await row(s)).toMatchObject({ status: "locked", violation_count: 2, unlock_count: 0 });
+    expect(await row(s)).toMatchObject({ status: "locked", violation_count: 1, unlock_count: 0 });
+    expect(await events(s)).toEqual(expect.arrayContaining(["tab_hidden", "locked", "window_blur"]));
+    expect((await events(s)).filter((e) => e === "locked")).toHaveLength(1);
   });
 
   it("leaving fullscreen is only recorded when the policy does not require fullscreen", async () => {

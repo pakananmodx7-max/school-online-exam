@@ -24,6 +24,19 @@ export const QUESTION_TYPE: Record<QuestionType, string> = { mcq: "ปรนั�
 
 /** Thai text for the reason codes the server sends in `error.details.reason`. */
 export const REASONS_TH: Record<string, string> = {
+  GRADE_ITEM_INVALID: "ข้อนี้ไม่ใช่ข้อสอบอัตนัยของการสอบนี้",
+  GRADE_NO_ANSWER: "นักเรียนไม่ได้ตอบข้อนี้ จึงไม่ต้องให้คะแนน",
+  GRADE_POINTS_INVALID: "คะแนนต้องไม่ติดลบ ไม่เกินคะแนนเต็มของข้อ และมีทศนิยมไม่เกิน 2 ตำแหน่ง",
+  GRADE_FEEDBACK_TOO_LONG: "ความคิดเห็นยาวเกินไป (ไม่เกิน 2,000 ตัวอักษร)",
+  ATTEMPT_NOT_SUBMITTED: "ตรวจได้เฉพาะข้อสอบที่ส่งแล้ว",
+  EXAM_NOT_PUBLISHABLE: "ประกาศผลได้เฉพาะข้อสอบที่อนุมัติหรือปิดการสอบแล้ว",
+  EXAM_NOT_APPROVED: "ข้อสอบนี้ยังไม่ได้รับอนุมัติ",
+  RESULT_EXAM_STILL_OPEN: "ยังประกาศผลไม่ได้ เพราะการสอบยังไม่สิ้นสุดหรือยังมีนักเรียนกำลังสอบอยู่ ให้ปิดการสอบก่อน หรือตั้งเวลาประกาศผล",
+  RESULT_ACTION_INVALID: "คำสั่งประกาศผลไม่ถูกต้อง",
+  RESULT_VISIBILITY_INVALID: "รูปแบบการแสดงผลคะแนนไม่ถูกต้อง",
+  RESULT_RELEASE_TIME_INVALID: "เวลาประกาศผลต้องเป็นเวลาในอนาคต และไม่เร็วกว่าเวลาปิดสอบ",
+  DEVICE_CHECK_INVALID: "ข้อมูลผลตรวจอุปกรณ์ไม่ถูกต้อง",
+  DEVICE_INFO_TOO_LARGE: "ข้อมูลอุปกรณ์มีขนาดใหญ่เกินไป",
   QUESTION_TYPE_INVALID: "ประเภทข้อสอบไม่ถูกต้อง",
   QUESTION_STEM_EMPTY: "ยังไม่ได้กรอกโจทย์",
   QUESTION_STEM_TOO_LONG: "โจทย์ยาวเกินไป",
@@ -118,6 +131,7 @@ export const ATTEMPT_STATUS: Record<string, { label: string; tone: Tone }> = {
 export const EVENT_TH: Record<string, string> = {
   started: "เริ่มทำข้อสอบ",
   resumed: "กลับเข้าสอบอีกครั้ง",
+  page_reentry: "โหลดหน้าสอบใหม่ หรือปิดแล้วเปิดกลับเข้ามา",
   tab_hidden: "หน้าข้อสอบถูกซ่อน (สลับแท็บหรือย่อหน้าต่าง)",
   window_blur: "หน้าต่างข้อสอบไม่ได้ถูกใช้งานอยู่",
   fullscreen_exit: "ออกจากโหมดเต็มจอ",

@@ -20,8 +20,9 @@ export const GET = route<Ctx>(async (_request, { params }) => {
     .from("attempt_events")
     .select("id, type, detail, created_at")
     .eq("attempt_id", id)
-    .order("id")
+    .order("id", { ascending: false })
     .limit(1000);
   if (eventsError) throw dbError(eventsError);
-  return ok({ attempt, events });
+  // The newest thousand, shown oldest first: a flood of old events cannot hide what happened last.
+  return ok({ attempt, events: (events ?? []).reverse() });
 });

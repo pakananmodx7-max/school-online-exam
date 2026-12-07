@@ -169,6 +169,8 @@ export type StudentExam = {
   exam_status: "approved" | "closed" | "cancelled";
   attempt_id: string | null;
   attempt_status: AttemptStatus | null;
+  /** True once the student has submitted and results are released. */
+  result_available: boolean;
 };
 export type StudentExamList = { server_now: string; items: StudentExam[] };
 
@@ -258,4 +260,111 @@ export type ExamStaff = {
   can_edit: boolean;
   staff: { teacher_id: string; duty: "owner" | "proctor" | "grader"; full_name: string | null }[];
   teachers: { id: string; full_name: string; role: string }[];
+};
+
+// ---------------------------------------------------------------- grading, results, device checks (Day 4)
+
+export type GradingState = "not_submitted" | "nothing_to_grade" | "pending" | "partial" | "done";
+
+export type GradingStudent = {
+  student_id: string;
+  student_code: string;
+  full_name: string;
+  classroom: string;
+  seat_no: number | null;
+  attempt_id: string | null;
+  attempt_status: AttemptStatus | "not_started";
+  submitted_at: string | null;
+  /** Multiple-choice score; null until submitted. */
+  auto_score: number | null;
+  essay_score: number | null;
+  essay_answered: number;
+  essay_graded: number;
+  /** Every answered essay has a score. */
+  is_final: boolean;
+  total_score: number | null;
+  grading: GradingState;
+};
+
+export type EssayItemKey = { id: string; position: number; points: number; stem: string; model_answer: string | null; rubric: string | null };
+
+export type ResultPublication = {
+  result_visibility: "total" | "per_item";
+  results_release_at: string | null;
+  results_released_at: string | null;
+  /** What students get right now. */
+  results_visible: boolean;
+};
+
+export type GradingOverview = {
+  exam: ResultPublication & {
+    id: string; title: string; status: ExamStatus; total_points: number; item_count: number;
+    can_grade: boolean; can_publish: boolean;
+  };
+  essay_items: EssayItemKey[];
+  students: GradingStudent[];
+};
+
+export type GradingAttemptItem = {
+  item_id: string; position: number; max_points: number; stem: string;
+  model_answer: string | null; rubric: string | null;
+  answer: string | null; answered: boolean;
+  points: number | null; feedback: string | null; graded_at: string | null; graded_by_name: string | null;
+};
+
+export type GradingAttempt = {
+  attempt_id: string; exam_id: string; status: AttemptStatus; submitted_at: string | null; auto_score: number | null;
+  student: { student_id: string; student_code: string; full_name: string };
+  items: GradingAttemptItem[];
+  results_visible: boolean;
+};
+
+export type GradeSaved = { attempt_id: string; auto_score: number; essay_score: number; essay_answered: number; essay_graded: number; is_final: boolean };
+
+export type MyResultItem = {
+  number: number; type: "mcq" | "essay"; max_points: number;
+  /** null while an essay is waiting to be graded. */
+  points: number | null; graded: boolean; answered: boolean; feedback: string | null;
+};
+
+export type MyResult = {
+  exam: { id: string; title: string; subject_name: string };
+  attempt_status: AttemptStatus;
+  submitted_at: string | null;
+  server_now: string;
+} & (
+  | { available: false; why: "NOT_SUBMITTED" | "NOT_RELEASED"; release_at?: string | null }
+  | {
+      available: true; visibility: "total" | "per_item"; total_points: number;
+      /** False while essays are still being graded: `score` is then the multiple-choice part only. */
+      is_final: boolean;
+      auto_score: number; essay_score: number | null; score: number; essay_pending: number;
+      items: MyResultItem[] | null;
+    }
+);
+
+export type DeviceCheckInput = {
+  exam_id?: string | null;
+  fullscreen_ok: boolean; visibility_ok: boolean; storage_ok: boolean; connection_ok: boolean;
+  latency_ms?: number | null; clock_skew_seconds?: number | null; screen?: string | null; touch_points?: number | null;
+};
+
+export type DeviceCheckSaved = { id: number; checked_at: string; ready: boolean; browser: string; os: string; device_type: "desktop" | "tablet" | "phone" | "unknown" };
+
+export type ReadinessStudent = {
+  student_id: string; student_code: string; full_name: string; classroom: string; seat_no: number | null;
+  state: "not_checked" | "ready" | "needs_fix";
+  check: null | {
+    checked_at: string; for_this_exam: boolean; browser: string | null; os: string | null;
+    device_type: "desktop" | "tablet" | "phone" | "unknown"; screen: string | null;
+    fullscreen_ok: boolean; visibility_ok: boolean; storage_ok: boolean; connection_ok: boolean;
+    latency_ms: number | null; clock_skew_seconds: number | null;
+  };
+};
+
+export type DeviceReadiness = {
+  server_now: string;
+  exam: { id: string; title: string; status: ExamStatus; opens_at: string | null; closes_at: string | null; require_fullscreen: boolean };
+  students: ReadinessStudent[];
+  counts: { assigned: number; ready: number; needs_fix: number; not_checked: number };
 };

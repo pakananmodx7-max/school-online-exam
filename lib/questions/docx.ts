@@ -13,7 +13,7 @@ import { EQUATION_MARK, IMAGE_MARK } from "./parse";
  */
 
 export const DOCX_MAX_BYTES = 5 * 1024 * 1024;
-const MAX_XML_BYTES = 40 * 1024 * 1024; // guards against zip bombs
+const MAX_XML_BYTES = 8 * 1024 * 1024; // guards against zip bombs; a text-only exam paper is far smaller
 
 export type DocxText = {
   text: string;

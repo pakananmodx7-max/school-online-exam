@@ -5,8 +5,7 @@ import { Button, LinkButton } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icons";
 import { api } from "@/lib/client/api";
 import type { StudentExamList } from "@/lib/exams/types";
-import { fullscreenSupported } from "./fullscreen";
-import { storageWorks } from "./offline-queue";
+import { runDeviceCheck, saveDeviceCheck } from "@/components/student/device-check/run-check";
 
 export type Readiness = { fullscreen: boolean; visibility: boolean; storage: boolean };
 
@@ -40,20 +39,20 @@ export function ReadinessCheck({
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const before = Date.now();
-      const r = await api<StudentExamList>("/api/student/exams");
+      const [outcome, r] = await Promise.all([runDeviceCheck(), api<StudentExamList>("/api/student/exams")]);
       if (cancelled) return;
       const exam = r.ok ? r.data.items.find((e) => e.id === examId) : undefined;
       setChecked({
-        fullscreen: fullscreenSupported(),
-        visibility: typeof document !== "undefined" && typeof document.visibilityState === "string",
-        storage: storageWorks(),
-        online: navigator.onLine && r.ok,
-        serverClock: r.ok ? clockFmt.format(new Date(r.data.server_now)) : null,
-        skewSeconds: r.ok ? Math.round((Date.parse(r.data.server_now) - (before + Date.now()) / 2) / 1000) : null,
+        fullscreen: outcome.fullscreen_ok,
+        visibility: outcome.visibility_ok,
+        storage: outcome.storage_ok,
+        online: outcome.connection_ok,
+        serverClock: outcome.server_clock ? clockFmt.format(new Date(outcome.server_clock)) : null,
+        skewSeconds: outcome.clock_skew_seconds,
         title: exam?.title ?? null,
         resume: exam?.attempt_status === "in_progress" || exam?.attempt_status === "locked",
       });
+      if (round === 0 && outcome.connection_ok) void saveDeviceCheck(outcome, examId);
     })();
     return () => {
       cancelled = true;
@@ -99,7 +98,9 @@ export function ReadinessCheck({
           <li>อยู่ที่หน้านี้ตลอดเวลาที่สอบ</li>
           <li>อยู่ในโหมดเต็มจอ (ถ้าอุปกรณ์รองรับ)</li>
           <li>ถ้าออกจากหน้าสอบ ข้อสอบจะถูกล็อก ต้องใช้รหัสจากครูเพื่อปลดล็อก (เวลาสอบยังเดินต่อ)</li>
+          <li>ห้ามรีเฟรชหรือปิดหน้าสอบ ถ้าทำ ข้อสอบจะถูกล็อกทันที และต้องใช้รหัสจากครูเพื่อปลดล็อก (คำตอบที่บันทึกไว้ยังอยู่ครบ)</li>
         </ol>
+        <p className="mt-2 text-base text-ink">ถ้าอินเทอร์เน็ตหลุด ไม่ต้องรีเฟรช รอให้กลับมาเชื่อมต่อเอง คำตอบจะถูกส่งให้อัตโนมัติ</p>
       </section>
 
       <section aria-label="ผลการตรวจอุปกรณ์" className="mt-5 rounded-xl border border-line bg-surface p-4 sm:p-5">
