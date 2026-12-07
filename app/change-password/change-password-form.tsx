@@ -1,6 +1,9 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/field";
+import { Alert } from "@/components/ui/states";
 import { api, errorText, hardNavigate } from "@/lib/client/api";
 
 export function ChangePasswordForm() {
@@ -29,30 +32,18 @@ export function ChangePasswordForm() {
     setBusy(false);
   }
 
-  const field = "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200";
-
   return (
     <form onSubmit={onSubmit} className="mt-6 space-y-4">
-      <div>
-        <label htmlFor="current" className="block text-sm font-medium">รหัสผ่านปัจจุบัน</label>
-        <input id="current" type="password" autoComplete="current-password" required value={current}
-          onChange={(e) => setCurrent(e.target.value)} className={field} />
-      </div>
-      <div>
-        <label htmlFor="next" className="block text-sm font-medium">รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)</label>
-        <input id="next" type="password" autoComplete="new-password" required value={next}
-          onChange={(e) => setNext(e.target.value)} className={field} />
-      </div>
-      <div>
-        <label htmlFor="confirm" className="block text-sm font-medium">ยืนยันรหัสผ่านใหม่</label>
-        <input id="confirm" type="password" autoComplete="new-password" required value={confirm}
-          onChange={(e) => setConfirm(e.target.value)} className={field} />
-      </div>
-      {error ? <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p> : null}
-      <button type="submit" disabled={busy}
-        className="w-full rounded-md bg-blue-700 px-3 py-2 font-medium text-white hover:bg-blue-800 disabled:opacity-60">
-        {busy ? "กำลังบันทึก…" : "บันทึกรหัสผ่านใหม่"}
-      </button>
+      <TextField id="current" label="รหัสผ่านปัจจุบัน" type="password" autoComplete="current-password" required
+        value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <TextField id="next" label="รหัสผ่านใหม่ (อย่างน้อย 8 ตัวอักษร)" type="password" autoComplete="new-password" required
+        value={next} onChange={(e) => setNext(e.target.value)} />
+      <TextField id="confirm" label="ยืนยันรหัสผ่านใหม่" type="password" autoComplete="new-password" required
+        value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <Button type="submit" size="lg" className="w-full" busy={busy} busyLabel="กำลังบันทึก…">
+        บันทึกรหัสผ่านใหม่
+      </Button>
     </form>
   );
 }

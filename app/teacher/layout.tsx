@@ -1,14 +1,14 @@
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/app-shell";
+import { teacherNav } from "@/components/shell/nav";
+import { StaffShell } from "@/components/shell/staff-shell";
 import { requirePageRole } from "@/lib/auth/session";
 
 export default async function TeacherLayout({ children }: { children: ReactNode }) {
   const { profile } = await requirePageRole(["teacher", "academic_admin"]);
-  const nav = [{ href: "/teacher", label: "หน้าหลักครู" }];
-  if (profile.role === "academic_admin") nav.push({ href: "/admin", label: "ฝ่ายวิชาการ" });
+  const role = profile.role === "academic_admin" ? "academic_admin" : "teacher";
   return (
-    <AppShell role={profile.role} fullName={profile.fullName} nav={nav}>
+    <StaffShell role={role} fullName={profile.fullName} nav={teacherNav(role === "academic_admin")}>
       {children}
-    </AppShell>
+    </StaffShell>
   );
 }

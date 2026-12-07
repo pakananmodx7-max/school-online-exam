@@ -1,11 +1,94 @@
 @import "tailwindcss";
+@import "@fontsource-variable/noto-sans-thai";
+
+/*
+ * Design tokens. Screens use these names (brand-*, success-*, pending-*, danger-*),
+ * never raw palette colours, so the look can be changed here in one place.
+ *   brand   = primary actions, links, selection
+ *   success = done / saved / active
+ *   pending = waiting for action (grading, approval, temporary password)
+ *   danger  = suspended / destructive / error
+ */
+@theme {
+  --font-sans: "Noto Sans Thai Variable", "Noto Sans Thai", "Sarabun", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --color-brand-50: var(--color-blue-50);
+  --color-brand-100: var(--color-blue-100);
+  --color-brand-200: var(--color-blue-200);
+  --color-brand-500: var(--color-blue-500);
+  --color-brand-600: var(--color-blue-600);
+  --color-brand-700: var(--color-blue-700);
+  --color-brand-800: var(--color-blue-800);
+  --color-brand-900: var(--color-blue-900);
+
+  --color-success-50: var(--color-green-50);
+  --color-success-200: var(--color-green-200);
+  --color-success-600: var(--color-green-600);
+  --color-success-700: var(--color-green-700);
+  --color-success-800: var(--color-green-800);
+
+  --color-pending-50: var(--color-orange-50);
+  --color-pending-200: var(--color-orange-200);
+  --color-pending-500: var(--color-orange-500);
+  --color-pending-700: var(--color-orange-700);
+  --color-pending-800: var(--color-orange-800);
+
+  --color-danger-50: var(--color-red-50);
+  --color-danger-200: var(--color-red-200);
+  --color-danger-600: var(--color-red-600);
+  --color-danger-700: var(--color-red-700);
+  --color-danger-800: var(--color-red-800);
+
+  --color-ink: var(--color-slate-900);
+  --color-ink-muted: var(--color-slate-600);
+  --color-line: var(--color-slate-200);
+  --color-canvas: var(--color-slate-50);
+  --color-surface: #ffffff;
+}
 
 :root {
   color-scheme: light;
 }
 
+html {
+  /* Thai has marks above and below the line; give them room. */
+  line-height: 1.65;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
-  background: #f8fafc;
-  color: #0f172a;
-  font-family: "Sarabun", "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.4;
+}
+
+/* Thai has no spaces between words: allow wrapping anywhere rather than overflowing. */
+td,
+th,
+p,
+dd,
+dt,
+label,
+h1,
+h2,
+h3 {
+  overflow-wrap: anywhere;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

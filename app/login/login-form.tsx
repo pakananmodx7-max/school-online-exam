@@ -2,6 +2,10 @@
 
 import Script from "next/script";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { TextField } from "@/components/ui/field";
+import { Alert } from "@/components/ui/states";
+import { inputCls, labelCls } from "@/components/ui/styles";
 import { api, errorText, hardNavigate } from "@/lib/client/api";
 
 type LoginResult = { role: "academic_admin" | "teacher" | "student"; must_change_password: boolean };
@@ -23,6 +27,7 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey: string }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [scriptReady, setScriptReady] = useState(false);
   const widgetRef = useRef<HTMLDivElement>(null);
   const widgetId = useRef<string | null>(null);
@@ -61,7 +66,7 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey: string }) {
   const waitingForTurnstile = Boolean(turnstileSiteKey) && !token;
 
   return (
-    <form onSubmit={onSubmit} className="mt-6 space-y-4">
+    <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate={false}>
       {turnstileSiteKey ? (
         <Script
           src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
@@ -69,50 +74,48 @@ export function LoginForm({ turnstileSiteKey }: { turnstileSiteKey: string }) {
           onReady={() => setScriptReady(true)}
         />
       ) : null}
+      <TextField
+        id="identifier"
+        name="identifier"
+        label="รหัสนักเรียน หรือ อีเมล"
+        autoComplete="username"
+        autoCapitalize="none"
+        spellCheck={false}
+        required
+        value={identifier}
+        onChange={(e) => setIdentifier(e.target.value)}
+      />
       <div>
-        <label htmlFor="identifier" className="block text-sm font-medium">
-          รหัสนักเรียน หรือ อีเมล
-        </label>
-        <input
-          id="identifier"
-          name="identifier"
-          autoComplete="username"
-          autoCapitalize="none"
-          spellCheck={false}
-          required
-          value={identifier}
-          onChange={(e) => setIdentifier(e.target.value)}
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
-        />
-      </div>
-      <div>
-        <label htmlFor="password" className="block text-sm font-medium">
+        <label htmlFor="password" className={labelCls}>
           รหัสผ่าน
         </label>
-        <input
-          id="password"
-          name="password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-200"
-        />
+        <div className="relative">
+          <input
+            id="password"
+            name="password"
+            type={showPassword ? "text" : "password"}
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={`${inputCls} pr-20`}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-pressed={showPassword}
+            aria-label={showPassword ? "ซ่อนตัวอักษร" : "แสดงตัวอักษร"}
+            className="absolute inset-y-0 right-1 my-1 rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-brand-50"
+          >
+            {showPassword ? "ซ่อน" : "แสดง"}
+          </button>
+        </div>
       </div>
       {turnstileSiteKey ? <div ref={widgetRef} /> : null}
-      {error ? (
-        <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      <button
-        type="submit"
-        disabled={busy || waitingForTurnstile}
-        className="w-full rounded-md bg-blue-700 px-3 py-2 font-medium text-white hover:bg-blue-800 disabled:opacity-60"
-      >
-        {busy ? "กำลังเข้าสู่ระบบ…" : "เข้าสู่ระบบ"}
-      </button>
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      <Button type="submit" size="lg" className="w-full" busy={busy} busyLabel="กำลังเข้าสู่ระบบ…" disabled={waitingForTurnstile}>
+        เข้าสู่ระบบ
+      </Button>
     </form>
   );
 }

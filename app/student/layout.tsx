@@ -1,12 +1,12 @@
 import type { ReactNode } from "react";
-import { AppShell } from "@/components/app-shell";
+import { StudentShell } from "@/components/shell/student-shell";
 import { requirePageRole } from "@/lib/auth/session";
 
 export default async function StudentLayout({ children }: { children: ReactNode }) {
   const { profile } = await requirePageRole(["student"]);
   return (
-    <AppShell role={profile.role} fullName={profile.fullName} nav={[{ href: "/student", label: "การสอบของฉัน" }]}>
+    <StudentShell fullName={profile.fullName} studentCode={profile.studentCode}>
       {children}
-    </AppShell>
+    </StudentShell>
   );
 }
