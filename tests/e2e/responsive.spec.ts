@@ -115,6 +115,32 @@ test.beforeAll(async ({ browser }) => {
   PAGES.teacher.push(`/teacher/exams/${draft}`, `/teacher/exams/${pending}`, `/teacher/exams/${openExamId}/monitor`);
   PAGES.academic_admin.push(`/admin/exams/${pending}`, `/admin/exams/${approved}`, "/admin/control", `/teacher/exams/${openExamId}/monitor`);
   PAGES.student.push(`/student/exams/${openExamId}`);
+
+  // Day 4 pages with real rows: a device check, and a finished exam that is graded and released.
+  const student = await session(users.student);
+  await student.call("POST", "/api/student/device-checks", {
+    exam_id: openExamId, fullscreen_ok: true, visibility_ok: true, storage_ok: true, connection_ok: true, latency_ms: 85, clock_skew_seconds: 0, screen: "1366x768", touch_points: 0,
+  });
+  const doneExamId = await make("การสอบเก็บคะแนนครั้งที่ 3 เรื่องการสังเคราะห์ด้วยแสงและการหายใจระดับเซลล์ (ตรวจแล้ว)", -5);
+  await teacher.call("POST", `/api/teacher/exams/${doneExamId}/submit`);
+  await admin.call("POST", `/api/admin/exams/${doneExamId}/review`, { decision: "approve" });
+  const started = await student.call("POST", `/api/student/exams/${doneExamId}/attempt`);
+  const paper = await student.call("GET", `/api/student/attempts/${started.attempt_id}?session_id=${started.session_id}`);
+  const answers = (paper.items as { id: string; type: string; options: { id: string }[] }[]).map((i) =>
+    i.type === "mcq" ? { item_id: i.id, option_id: i.options[0].id, seq: 1 }
+      : { item_id: i.id, text: "การสังเคราะห์ด้วยแสงสร้างน้ำตาลและออกซิเจน ซึ่งการหายใจระดับเซลล์นำไปใช้สร้างพลังงาน แล้วปล่อยคาร์บอนไดออกไซด์และน้ำกลับมาเป็นสารตั้งต้นของการสังเคราะห์ด้วยแสงอีกครั้ง", seq: 1 });
+  await student.call("POST", `/api/student/attempts/${started.attempt_id}/sync`, { session_id: started.session_id, answers });
+  await student.call("POST", `/api/student/attempts/${started.attempt_id}/submit`, { idempotency_key: crypto.randomUUID() });
+  await teacher.call("POST", `/api/teacher/exams/${doneExamId}/close`);
+  const essayItem = (paper.items as { id: string; type: string }[]).find((i) => i.type === "essay")!;
+  await teacher.call("PUT", `/api/teacher/attempts/${started.attempt_id}/grades/${essayItem.id}`, {
+    points: 7.5, feedback: "อธิบายความสัมพันธ์ได้ครบถ้วน แต่ควรยกตัวอย่างสมการเคมีประกอบเพื่อให้คำตอบสมบูรณ์ยิ่งขึ้น",
+  });
+  await teacher.call("POST", `/api/teacher/exams/${doneExamId}/results`, { action: "release", visibility: "per_item" });
+  await student.close();
+  PAGES.teacher.push(`/teacher/exams/${openExamId}/readiness`, `/teacher/exams/${doneExamId}/grading`);
+  PAGES.academic_admin.push(`/teacher/exams/${openExamId}/readiness`, `/teacher/exams/${doneExamId}/grading`);
+  PAGES.student.push("/student/device-check", `/student/exams/${doneExamId}/result`);
   await teacher.close();
   await admin.close();
 });

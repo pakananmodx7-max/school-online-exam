@@ -259,7 +259,7 @@ test("exam flow: autosave, lock, three unlocks, suspension, reinstatement, submi
   expect(events.filter((t) => t === "unlocked")).toHaveLength(3);
 });
 
-test("answers survive a network drop and a page refresh; a second device takes the session over", async ({ browser }) => {
+test("answers survive a network drop; a refresh locks; a second device locks and takes the session over", async ({ browser }) => {
   test.setTimeout(180_000);
   const s = await scene(browser);
   const { student } = s;
@@ -289,9 +289,14 @@ test("answers survive a network drop and a page refresh; a second device takes t
   expect((await answers()).n).toBe(2);
   expect((await one<{ n: number }>("select count(*)::int n from public.attempts where student_id = $1", [s.studentUser.id])).n).toBe(1);
   const afterReload = (await one<{ status: string }>("select status from public.attempts where id = $1", [attemptId])).status;
-  // Refreshing is leaving the page: the browser reports it, so the attempt comes back locked.
+  // Refreshing is leaving the page. The server locks the attempt when the page comes back in,
+  // whether or not the browser reported anything, and it is one violation.
   expect(afterReload).toBe("locked");
   await expect(lockPanel(student)).toBeVisible();
+  expect(await one("select violation_count, unlock_count from public.attempts where id = $1", [attemptId])).toEqual({ violation_count: 1, unlock_count: 0 });
+  // Either the browser's own report on the way out or the server's re-entry rule locked it: one violation, never two.
+  const kinds = await withPg(async (db) => (await db.query("select type from public.attempt_events where attempt_id = $1 order by id", [attemptId])).rows.map((r) => r.type as string));
+  expect(kinds.filter((k) => k === "locked")).toHaveLength(1);
   await unlockWithNewCode(s, s.teacher);
   await expect(student.getByRole("radio").nth(0)).toBeChecked();
 
@@ -299,8 +304,10 @@ test("answers survive a network drop and a page refresh; a second device takes t
   const second = await pageFor(browser, s.studentUser);
   await second.goto(`/student/exams/${s.examId}`);
   await second.getByRole("button", { name: "กลับเข้าสอบ" }).click();
-  await expect(runner(second)).toHaveAttribute("data-phase", "in_progress");
-  // Its next sync (at most one heartbeat later) is refused, and it says so.
+  // Entering again is leaving the exam page, on any device: the attempt is locked for both.
+  await expect(lockPanel(second)).toBeVisible();
+  expect((await one<{ status: string }>("select status from public.attempts where id = $1", [attemptId])).status).toBe("locked");
+  // The first device's next sync (at most one heartbeat later) is refused, and it says so.
   await expect(runner(student)).toHaveAttribute("data-phase", "replaced", { timeout: 30_000 });
   await shot(student, "09-session-replaced");
   expect((await one<{ n: number }>("select count(*)::int n from public.attempt_events where attempt_id = $1 and type = 'session_takeover'", [attemptId])).n).toBeGreaterThan(0);

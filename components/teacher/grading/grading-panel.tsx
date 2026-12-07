@@ -189,7 +189,12 @@ export function GradingPanel({
               item={i}
               draft={drafts[i.item_id] ?? toDraft(i.points, i.feedback)}
               error={errors[i.item_id] ?? ""}
-              onChange={(d) => setDrafts((prev) => ({ ...prev, [i.item_id]: d }))}
+              onChange={(d) => {
+                setDrafts((prev) => ({ ...prev, [i.item_id]: d }));
+                // A message about the old value is no longer true once the value changes.
+                setErrors((prev) => (prev[i.item_id] ? { ...prev, [i.item_id]: "" } : prev));
+                setSaveError("");
+              }}
             />
           ))}
           {needReason ? (

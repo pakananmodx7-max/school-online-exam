@@ -80,10 +80,10 @@ export function ReadinessTable({ data, filter }: { data: DeviceReadiness; filter
                 const fsNote = exam.require_fullscreen && c && !c.fullscreen_ok && bad.length === 0;
                 return (
                   <tr key={s.student_id}>
-                    <td data-label="ห้อง" className={`${tdCls} break-words`}>{s.classroom}</td>
+                    <td data-label="ห้อง" className={`${tdCls} min-w-[6rem] break-words`}>{s.classroom}</td>
                     <td data-label="เลขที่" className={`${tdCls} tabular-nums`}>{s.seat_no ?? "—"}</td>
                     <td data-label="รหัส" className={`${tdCls} whitespace-nowrap tabular-nums`}>{s.student_code}</td>
-                    <td data-label="ชื่อ" className={`${tdCls} min-w-0 break-words font-medium`}>{s.full_name}</td>
+                    <td data-label="ชื่อ" className={`${tdCls} min-w-[10rem] break-words font-medium`}>{s.full_name}</td>
                     <td data-label="สถานะ" className={`${tdCls} min-w-0`}>
                       <Badge tone={st.tone}>{st.label}</Badge>
                       {bad.length > 0 ? (

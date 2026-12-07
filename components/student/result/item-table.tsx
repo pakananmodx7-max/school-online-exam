@@ -30,8 +30,10 @@ export function ItemTable({ items }: { items: MyResultItem[] }) {
               <td data-label="คะแนนเต็ม" className={`${tdCls} tabular-nums`}>{formatScore(it.max_points)}</td>
               {it.feedback ? (
                 <td data-label="ความคิดเห็นของครู" className={`${tdCls} min-w-0`}>
-                  <p className="text-xs font-medium text-ink-muted">ความคิดเห็นของครู</p>
-                  <p className="whitespace-pre-wrap break-words">{it.feedback}</p>
+                  <div className="min-w-0">
+                    <p className="hidden text-xs font-medium text-ink-muted md:block">ความคิดเห็นของครู</p>
+                    <p className="whitespace-pre-wrap break-words">{it.feedback}</p>
+                  </div>
                 </td>
               ) : null}
             </tr>
