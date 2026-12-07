@@ -182,7 +182,7 @@ the school's exam procedure.
 | 12 | Each role is refused on the other roles' routes | Integration — **passing** |
 | 13 | `UPDATE` / `DELETE` / `TRUNCATE` on `audit_logs` and `attempt_events` fails for every role | Data API — **passing** |
 | 14 | Built client bundle contains no service-role key | CI script — **passing** |
-| 15 | Full lock → code → unlock → fourth violation → suspended flow in a real browser | Playwright |
+| 15 | Full lock → code → unlock → fourth violation → suspended → reinstated → submitted flow in a real browser, each step checked in the database; nothing the student's browser received contains a key or score | Playwright — **passing** (`tests/e2e/day3.spec.ts`) |
 | 16 | Approval workflow: teacher cannot approve; return needs a reason; no edits while pending or approved; reopening forces re-approval; versions are kept; bank edits do not change a frozen version; frozen content holds no key | Integration — **passing** (`tests/api/exam-approval.test.ts`) |
 | 18 | The paper is immutable once a student has started: no withdraw, edit, archive or delete; frozen items and keys cannot be changed even by the database owner; emergency cancel is admin only with a reason | Data API — **passing** |
 | 17 | Question import: all-or-nothing; content that could not be imported is marked and cannot be saved; database rules hold when the API is bypassed | Integration — **passing** (`tests/api/question-import.test.ts`) |

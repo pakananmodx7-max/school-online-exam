@@ -78,34 +78,49 @@ Moved out of Day 2:
 Known limits: `.doc` (old Word format) is refused with an explanation; a Word table is read as plain
 lines; the "enter exam" button does not exist yet, the student sees the schedule only.
 
-## Day 3 — Exam engine and anti-cheating (highest risk)
+## Day 3 — Exam engine and exam security — done, except load testing and the final review
 
-- [ ] Migration `0006` attempts + RLS; `reopen_exam` refused once an attempt exists; exam staff assignment **[O]**
-- [ ] `start_attempt`, `get_attempt_paper` + tests 2, 3 **[O]**
-- [ ] `sync_attempt` (batch upsert, sequence check, deadline, session) + tests 4, 11 **[O]**
-- [ ] `submit_attempt` with MCQ grading + test 9; grading correctness tests **[O]**
-- [ ] `report_violation`, `issue_unlock_code`, `redeem_unlock_code` + tests 5, 6, 7, 8, 10 **[O]**
-- [ ] `finalize_expired_attempts` + `pg_cron` schedule + test **[O]**
-- [ ] Student API routes for all of the above **[O]**
-- [ ] Student exam shell: paper, navigation, timer, offline queue with replay **[S]**
-- [ ] Violation detector, fullscreen gate, lock screen, code entry, suspended screen **[S]**
-- [ ] Device compatibility check before the exam (fullscreen, visibility events, storage, clock offset, connection); result stored per student **[S]**
-- [ ] Reconnect after a network drop: queued answers replay, attempt resumes with a new session **[S]**
-- [ ] Teacher monitor with unlock-code issuing **[S]**
-- [ ] Playwright: full lock/unlock/suspend flow (test 15) **[S]**
-- [ ] k6 script and seed data; smoke run at 50 VUs on staging **[O]**
-- [ ] Review of every student RPC function **[F]**
+- [x] Migration `0006` attempts + RLS; `reopen_exam` refused once an attempt exists; proctor and grader assignment **[O]**
+- [x] Approved exam immutability in PostgreSQL: frozen items and keys can never change; a version in use cannot be altered or deleted; an exam with attempts cannot be withdrawn, edited or archived (test 18) **[O]**
+- [x] `start_attempt`, `get_attempt_paper` + tests 2, 3 **[O]**
+- [x] `sync_attempt` (batch upsert, sequence check, deadline, session) + tests 4, 11 **[O]**
+- [x] `submit_attempt` with MCQ grading + test 9; grading correctness tests **[O]**
+- [x] `report_violation`, `issue_unlock_code`, `redeem_unlock_code` + tests 5, 6, 7, 8, 10 **[O]**
+- [x] `finalize_expired_attempts` + `pg_cron` schedule (migration `0007`) + test **[O]**
+- [x] `reinstate_attempt`, `extend_attempt`, admin finalize, `close_exam`, `cancel_exam` + tests (brought forward from Day 4) **[O]**
+- [x] Student and staff API routes for all of the above; role matrix extended **[O]**
+- [x] Student exam page: paper, navigation, answered / flagged status, timer from the server clock, submit confirmation **[S]**
+- [x] Autosave on change, heartbeat every 20 s, on-device queue replayed after a network drop **[S]**
+- [x] Violation detector (tab switch, window blur, fullscreen exit), lock screen, code entry, suspended screen **[S]**
+- [x] Resume after refresh or closing the browser; a second device takes the session over **[S]**
+- [x] Exam control for teachers and the Academic Admin: counts, student list, unlock codes, event history, staff, close, reinstate, add time, emergency cancel **[S]**
+- [x] Playwright: full lock / unlock / suspend / reinstate flow (test 15), offline and refresh, timeout, admin actions; new pages at 360 / 768 / 1280 px **[S]**
+- [ ] Device check result stored per student — the check runs and its result is recorded in the attempt's `started` event; there is no separate per-student record or admin view
+- [ ] k6 script and seed data; smoke run at 50 VUs on staging — **not started: there is no staging project yet**
+- [ ] Review of every student RPC function **[F]** — not done as a separate pass
 
-**Gate:** tests 1–11 and 15 pass; a student completes an MCQ exam end to end; k6 at 50 VUs has no errors.
+**Gate:** tests 1–11, 13, 15 and 18 pass, and a student completes an MCQ exam end to end in the
+browser test. 288 integration tests and 21 browser tests pass locally. The k6 part of the gate is
+**not met**; nothing about capacity has been measured, so no claim about 500 concurrent students
+can be made yet.
 
-## Day 4 — Essay grading, control dashboard, reports
+Behaviour worth knowing:
 
-- [ ] Essay answering in the exam shell (autosave of long text) **[S]**
+- Refreshing or closing the exam page counts as leaving it. The answers are kept and the student
+  gets back in, but the attempt comes back locked and needs a code. A dropped connection alone does
+  not lock.
+- Reinstating a suspended attempt does not give back unlocks; the next violation suspends again.
+- An exam opens and closes by its schedule. Staff can close early or (admin) cancel; there is no
+  manual "open now" or re-open.
+- Essay questions can be answered and are saved, but grading them is Day 4.
+
+## Day 4 — Essay grading, results, reports
+
 - [ ] `grade_essay`, `release_results`, `get_attempt_result` + tests **[O]**
 - [ ] Essay grading dashboard: by classroom then student list, names shown, rubric and per-item scores, save and continue later, progress **[S]**
 - [ ] Student result page: per the exam's settings (total / per question, never the answers), hidden until release, labelled not final while essays are ungraded **[S]**
-- [ ] `reinstate_attempt`, `extend_attempt`, admin finalize + tests **[O]**
-- [ ] Academic control dashboard: live exam counts, locked and suspended lists, actions **[S]**
+- [ ] k6 script, seed data and the 50 VU smoke run carried over from Day 3 **[O]**
+- [ ] Review of every student RPC function, carried over from Day 3 **[F]**
 - [ ] Reports: score table, statistics, item analysis **[S]**
 - [ ] Export CSV/XLSX with formula-injection escaping + test **[O]**
 - [ ] Audit log viewer and export **[S]**
@@ -127,7 +142,7 @@ lines; the "enter exam" button does not exist yet, the student sees the schedule
 - [ ] Operations runbook: exam-day checklist, what to do on outage, how to reinstate and extend **[S]**
 - [ ] Pilot exam with one real classroom **[—]**
 
-**Gate:** all 15 security tests pass; k6 thresholds met at 500 and the system stays up at 600; audit has no open high-severity finding.
+**Gate:** all security tests pass; k6 thresholds met at 500 and the system stays up at 600; audit has no open high-severity finding.
 
 ## k6 plan
 

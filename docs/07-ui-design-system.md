@@ -76,8 +76,8 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Exam approval queue and review page (frozen paper with answer key, approve, or return with a required reason; withdraw an approval) | built |
 | Exam schedule (list of approved exams with not yet open / open / ended; no calendar view) | built |
 | Unlock policy: school default and per exam | built |
-| Live exam control: per exam, counts of started / locked / suspended / submitted, refreshed every 5 s | Day 3–4 |
-| Exam lock review: locked and suspended students, event timeline, reinstate / add time with a reason | Day 3–4 |
+| Exam control overview: exams open now, opening within 24 hours, or closed today, with counts, refreshed every 10 s | built |
+| Exam control page per exam (shared with teachers): counts, student list refreshed every 5 s, event history, unlock codes, reinstate / add time / accept as submitted with a reason, close, emergency cancel | built |
 | Score reports and export | Day 4 |
 | Audit log viewer | Day 4 |
 
@@ -93,7 +93,7 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Create exam, step by step: 1 details → 2 questions → 3 check answer key → 4 classrooms and time → 5 review and submit for approval; version history; withdraw to edit | built |
 | Add questions by pasting text or uploading a Word file; questions and choices are split automatically and shown for correction; pictures, equations and unplaced lines are reported | built |
 | Answer-key check: every question listed with its marked answer; the teacher confirms before submitting; a question without a key cannot be saved at all | built |
-| Exam monitor: students with status badges, event history, issue unlock code | Day 3 |
+| Exam control page: students with status badges, last seen and time left, event history, issue unlock code, assign proctors and graders, close the exam | built |
 | Essay grading ordered by classroom, then student list | Day 4 |
 | Results: view per classroom, download | Day 4 |
 
@@ -102,10 +102,10 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Screen | Status |
 |---|---|
 | Login (large fields, show/hide password, one button) | built |
-| Exam schedule from approved exams (today / upcoming / past, state from server time); no way into an exam until Day 3 | built |
-| Readiness check before the exam: browser, fullscreen, connection, clock; plain pass / fix-this results | Day 3 |
-| Exam page (see section 5) | Day 3 |
-| Submit confirmation: answered / unanswered counts, list of unanswered numbers, confirm button | Day 3 |
+| Exam schedule from approved exams (today / upcoming / past, state from server time); with enter / return / submitted / suspended state | built |
+| Readiness check before the exam: fullscreen, leave-detection, storage, connection, server clock; plain pass / fix-this results; the three rules | built |
+| Exam page (see section 5), with lock, suspended, finished, cancelled and "opened on another device" screens | built |
+| Submit confirmation: unanswered and flagged question numbers, confirm button | built |
 | Results, shown only after release and only what the exam's settings allow | Day 4 |
 
 ## 5. Exam page
@@ -128,13 +128,15 @@ planned for in the checklist. Menu entries appear only when their page exists.
 ```
 
 - **Timer**: always visible, large, tabular digits. Turns orange in the last 5 minutes and red in the
-  last minute, each with a spoken announcement. The time comes from the server.
+  last minute, each with a spoken announcement. The time comes from the server; at zero the page
+  stops taking input and waits for the server to close the attempt.
 - **Save status**, next to the timer, always one of: `กำลังบันทึก…` · `บันทึกแล้ว HH:MM` (green) ·
   `ออฟไลน์ คำตอบเก็บไว้ในเครื่องและจะส่งเมื่อกลับมาออนไลน์` (orange). Never silent.
 - **Answer choices**: the whole row is clickable, minimum 48 px, selected state uses brand colour, a
   filled radio and a border, not colour alone.
 - **Navigator**: numbered buttons showing answered / unanswered / flagged, with a legend.
 - **One question per screen** by default, so nothing is missed by scrolling.
+- The exam page has no menu and no links out; it is laid out on its own, outside the student shell.
 
 ## 6. Exam security UI
 
@@ -146,7 +148,10 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | After the 2nd unlock | Orange notice: "เหลือการปลดล็อกอีก 1 ครั้ง" |
 | After the 3rd unlock | Red notice that stays in the top bar: "ปลดล็อกครบ 3 ครั้งแล้ว หากออกจากหน้าสอบอีก การสอบจะถูกระงับ" |
 | Suspended | Red panel: "การสอบถูกระงับ" · "คำตอบที่บันทึกไว้ยังอยู่ครบ" · "กรุณาติดต่อครูคุมสอบ" — no code field |
-| Connection lost | Orange bar, not a lock: answers are kept on the device and sent on reconnect |
+| Connection lost | Orange save status, not a lock: answers are kept on the device and sent on reconnect |
+| Page refreshed or browser closed | Treated as leaving the page: the student returns to the lock panel with all answers kept |
+| Opened on another device | "การสอบนี้ถูกเปิดในอุปกรณ์อื่น" — this device stops; the other one continues |
+| Exam cancelled by the school | Neutral panel saying the exam was cancelled and answers are kept |
 
 The wording describes what happened ("มีการออกจากหน้าสอบ"), never an accusation. Events are evidence
 for a person to judge, not a verdict.
