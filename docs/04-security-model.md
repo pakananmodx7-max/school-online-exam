@@ -1,0 +1,148 @@
+# 04 — Security Model
+
+Status: **proposed**. Each control below has a test listed in section 8; a control is not considered
+in place until that test passes.
+
+## 1. Trust boundaries
+
+| Zone | Trust | Consequence |
+|---|---|---|
+| Student browser | **None** | Anything it sends is a claim. It decides nothing about time, lock state, unlock count or score. |
+| Teacher / admin browser | Authenticated, not trusted | Same input validation and authorization as students. |
+| Next.js server (Vercel) | Trusted for authentication and validation | Holds the service-role key but uses it only for account creation and storage signing. |
+| Postgres functions | **Authoritative** | The only place where exam rules are decided. |
+| Supabase Data API | Internet-reachable | Must be safe when called directly with a student's JWT; RLS and function checks guarantee that. |
+
+## 2. Authentication
+
+- Supabase Auth, email + password. Students sign in with their student code, which the server maps to
+  a synthetic email. No self sign-up; public sign-ups are disabled in the project.
+- Session in httpOnly, `Secure`, `SameSite=Lax` cookies through `@supabase/ssr`. No token is readable
+  by page JavaScript.
+- The BFF verifies the JWT signature locally against the project's JWKS (asymmetric signing keys), so
+  the hot path does not call the Auth server.
+- Cloudflare Turnstile on the login form only. The token is verified by Supabase Auth (captcha
+  protection enabled), not just by the UI.
+- First-login password change for imported accounts. Initial passwords are generated, shown once in
+  the import result, and never stored in plaintext.
+
+## 3. Authorization (RBAC)
+
+Three layers; each is sufficient alone for the data it guards.
+
+1. **Route layer** — middleware redirects by role; each Route Handler calls `requireRole(...)`.
+2. **RLS** — every table has RLS enabled with default deny (matrix in the schema document).
+3. **Function layer** — every RPC re-checks `auth.uid()`, the role claim, ownership of the attempt or
+   membership in `exam_staff`.
+
+The role comes from `profiles.role`, injected into the JWT by the custom access token hook. Only an
+admin can change it, and the change is audit-logged. A role change takes effect at the next token
+refresh (≤ 1 hour); deactivating a user also revokes their sessions immediately.
+
+## 4. Secrets
+
+| Secret | Location | Rule |
+|---|---|---|
+| Supabase service-role key | Vercel server env, GitHub Actions secret | Imported in one module guarded by `server-only`. CI greps the built client bundle for the key and for the string `service_role` and fails on a match. |
+| Database password / pooler URL | Vercel server env, CI | Server only. |
+| Turnstile secret | Supabase Auth settings | Not in the app. |
+| Publishable (anon) key | Server env | Not secret, but not shipped to the browser either, since the browser never talks to Supabase. |
+
+No secret has a `NEXT_PUBLIC_` name. `.env*` files are git-ignored; `.env.example` holds names only.
+
+## 5. Answer-key confidentiality
+
+- Keys, model answers and rubrics are in `question_keys` and `exam_item_keys`, separate from content.
+- Students have no `SELECT` on any question or exam table.
+- `get_attempt_paper` is the single student read path and does not reference a key table.
+- Scores and correctness are never returned by `sync` or `submit`. Results appear only after release.
+- Option IDs are random UUIDs and option order is shuffled, so neither position nor ID hints at the
+  answer.
+- TypeScript: student response types are separate from staff types, so a key field cannot be added to
+  a student response by accident without a type error.
+
+## 6. Anti-cheating enforcement
+
+### 6.1 What the browser does and what the server does
+
+| Step | Browser | Server |
+|---|---|---|
+| Detect | `visibilitychange`, `blur`, `fullscreenchange` | Heartbeat gap; session takeover |
+| Record | Sends the event | Stamps server time, IP, user agent; stores in `attempt_events` |
+| Lock | Shows the lock screen | Sets `status = 'locked'`; **refuses every answer write and paper read** |
+| Unlock | Sends the code | Verifies hash, expiry, single use, tries; increments `unlock_count` |
+| Suspend | Shows the suspended screen | Sets `status = 'suspended'` when a violation arrives with no unlocks left |
+| Time | Displays a countdown | Compares `now()` with `deadline_at` on every write |
+
+If the student removes the lock screen with developer tools, they see a page whose saves return `423`
+and whose paper endpoint returns no questions.
+
+### 6.2 Lock and unlock rules
+
+- A violation while `in_progress` locks the attempt. With the default policy the sequence is:
+  violations 1, 2 and 3 → locked, each needing a code; the 4th violation → suspended.
+- `max_unlocks` is set by the Academic Admin per exam, from 0 to 3. The database constraint caps it
+  at 3. Teachers cannot change it.
+- Unlock codes: 6 digits from a cryptographic random source, valid for one attempt only, 5-minute
+  default lifetime, single use, dead after 5 wrong tries, at most one live code per attempt. Stored
+  hashed; the plaintext is returned once to the issuing teacher.
+- A teacher can issue a code only for an exam they are staff on, and only while the attempt is locked.
+- Only an Academic Admin can reinstate a suspended attempt, and must give a reason.
+- Lock, suspension and expiry never modify `attempt_answers`.
+- Every step is written to `attempt_events` with the server timestamp, and staff actions also to
+  `audit_logs`.
+
+### 6.3 Server-side signals that do not depend on honest client code
+
+- **Heartbeat gap**: if no `sync` arrives for longer than `heartbeat_gap_seconds` while the attempt is
+  in progress, the next request records a `heartbeat_gap` event. By default this is a flag on the
+  teacher's monitor; the admin can set it to lock. It is not a lock by default because school Wi-Fi
+  drops would then punish honest students.
+- **Single session**: each entry to an attempt rotates `session_id`. Requests carrying an old one are
+  refused and a `session_takeover` event is recorded, so one account cannot sit the exam from two
+  browsers at once.
+
+### 6.4 Residual risk
+
+A student who modifies the page can stop it from reporting tab switches. The heartbeat and session
+checks narrow this but do not close it, and nothing here detects a phone or a neighbour. These
+controls deter and document; they do not replace an invigilator in the room. This should be stated in
+the school's exam procedure.
+
+## 7. Other controls
+
+| Threat | Control |
+|---|---|
+| IDOR (reading another student's attempt) | Attempt ownership checked in every function; `404` for attempts that are not the caller's. |
+| Replay or double submit | `client_seq` on answers, `client_event_id` on violations, `idempotency_key` on submit. |
+| Race conditions on unlock count | `SELECT … FOR UPDATE` on the attempt row in every state-changing function. |
+| SQL injection | Parameterized RPC calls only; no dynamic SQL in functions; `search_path = ''`. |
+| XSS through question or essay text | Rich text sanitized on write (allow-list) and rendered through a sanitizer; essays rendered as plain text. CSP with nonces, no inline script. |
+| CSRF | SameSite cookies, `Origin` check, JSON-only bodies. |
+| Malicious upload | Type and size checks, files parsed on the server, private buckets, formula-injection escaping on export. |
+| Credential stuffing | Turnstile, per-identifier limits, Supabase Auth limits. |
+| Bots and scanners | Cloudflare WAF managed rules. Rate rules keyed per session, with the school's egress IPs allow-listed, because all students share an address. |
+| Origin bypass | Vercel deployment accepts traffic only with the Cloudflare-set secret header; preview deployments protected. |
+| Log tampering | `audit_logs` and `attempt_events` are append-only by grant and by trigger. |
+| Data exposure in transit | HTTPS only, HSTS, Cloudflare SSL mode Full (strict). |
+| Privacy | Only name, student code and classroom are stored. No camera, microphone or screen capture. IP and user agent are kept for exam events. Retention period to be set by the school. |
+
+## 8. Security tests that gate completion
+
+| # | Test | Level |
+|---|---|---|
+| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | pgTAP |
+| 2 | `get_attempt_paper` output contains no key, rubric or model-answer field or value | Integration |
+| 3 | Student A cannot read, sync, submit or unlock student B's attempt | Integration |
+| 4 | `sync` is refused when locked, suspended, submitted, after the deadline, or with a stale session | Integration |
+| 5 | Saved answers are byte-identical before and after lock, unlock, suspension and auto-submit | Integration |
+| 6 | Violations 1–3 lock; the violation after the third unlock suspends; `max_unlocks = 0` suspends on the first | Integration |
+| 7 | Unlock code: wrong code, expired code, reused code, another attempt's code, sixth try — all refused | Integration |
+| 8 | 20 parallel `redeem_unlock_code` calls with a valid code produce exactly one unlock | Integration |
+| 9 | 20 parallel `submit` calls produce one submission and one grade | Integration |
+| 10 | Teacher cannot issue a code for an exam they do not staff; teacher cannot write `exam_policies` | Integration |
+| 11 | Changing the client clock or sending fake timestamps does not extend the attempt | Integration |
+| 12 | Each role is refused on the other roles' routes | Integration |
+| 13 | `UPDATE` / `DELETE` on `audit_logs` and `attempt_events` fails for every API role | pgTAP |
+| 14 | Built client bundle contains no service-role key | CI script |
+| 15 | Full lock → code → unlock → fourth violation → suspended flow in a real browser | Playwright |
