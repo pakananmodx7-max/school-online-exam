@@ -301,6 +301,9 @@ test("answers survive a network drop; a refresh locks; a second device locks and
   await expect(student.getByRole("radio").nth(0)).toBeChecked();
 
   // ---- The same student signs in on a second device: the first one is cut off.
+  // The server ignores a repeated entry in the first 5 seconds of an attempt (a double call while
+  // starting), so wait until that has passed: from then on, entering again must lock.
+  await expect.poll(async () => (await one<{ old: boolean }>("select now() - started_at > interval '6 seconds' old from public.attempts where id = $1", [attemptId])).old, { timeout: 10_000 }).toBe(true);
   const second = await pageFor(browser, s.studentUser);
   await second.goto(`/student/exams/${s.examId}`);
   await second.getByRole("button", { name: "กลับเข้าสอบ" }).click();
