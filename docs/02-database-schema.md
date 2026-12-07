@@ -1,8 +1,8 @@
 # 02 — Database Schema
 
 Status: sections 3.1–3.3, 3.5 and the Day 1–2 parts of sections 4–5 describe what is **built and
-tested** (`supabase/migrations/0001`–`0005`, which are the source of truth). Section 3.4 and the
-attempt functions are still **draft DDL** for Day 3.
+tested** (`supabase/migrations/0001`–`0007`, which are the source of truth). Essay grades and result
+release are still planned for Day 4.
 
 Conventions: `uuid` primary keys (`gen_random_uuid()`), `timestamptz` everywhere, `text` + `CHECK`
 instead of enum types (easier to migrate), RLS enabled on every table, default deny.
@@ -39,10 +39,9 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
 | `0003_identity.sql` | `profiles`, `classrooms`, `classroom_students`, `subjects`, role helpers, RLS, access-token hook, login throttling | applied |
 | `0004_question_bank.sql` | `questions`, `question_options`, `question_keys`, `save_question`, `import_questions`, `archive_question` | applied |
 | `0005_exams.sql` | `system_settings`, `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_questions`, `exam_versions`, `exam_items`, `exam_item_keys`, the exam and approval functions, `student_exam_list` | applied |
-| `0006_attempts.sql` | `attempts`, `attempt_presence`, `attempt_answers`, `attempt_events`, `unlock_codes`, `essay_grades` | Day 3 |
-| `0007_rpc_student.sql` | `start_attempt`, `get_attempt_paper`, `sync_attempt`, `report_violation`, `redeem_unlock_code`, `submit_attempt` | Day 3 |
-| `0008_rpc_staff.sql` | `issue_unlock_code`, `grade_essay`, `release_results`, `reinstate_attempt`, `extend_attempt`, monitor and report functions | Day 3–4 |
-| `0009_cron.sql` | `finalize_expired_attempts` schedule | Day 3 |
+| `0006_attempts.sql` | `attempts`, `attempt_answers`, `attempt_events`, `unlock_codes`; immutability triggers on frozen papers; all student runtime functions; unlock, reinstate, extend, close, cancel, staff assignment, monitor | applied |
+| `0007_cron.sql` | `pg_cron` job running `finalize_expired_attempts` every minute | applied |
+| `0008_grading.sql` | `essay_grades`, `grade_essay`, `release_results`, `get_attempt_result`, reports | Day 4 |
 
 Every migration enables RLS and writes the policies and grants for its own tables, so no table exists
 without them even between migrations. New objects in `public` get no Data API grants by default.
@@ -151,102 +150,45 @@ Another teacher's exam is reported as not found (`P0002`), not as forbidden. Sta
 `55000` with a reason code (`EXAM_NOT_EDITABLE`, `EXAM_NOT_PENDING`, `EXAM_NOT_REOPENABLE`).
 Every function writes `audit_logs`.
 
-### 3.4 Attempts
+### 3.4 Attempts and exam runtime (built — `0006_attempts.sql`)
 
-```sql
-create table public.attempts (
-  id               uuid primary key default gen_random_uuid(),
-  exam_id          uuid not null references public.exams(id),
-  student_id       uuid not null references public.profiles(id),
-  status           text not null default 'in_progress'
-                     check (status in ('in_progress','locked','suspended','submitted')),
-  started_at       timestamptz not null default now(),
-  deadline_at      timestamptz not null,
-  submitted_at     timestamptz,
-  submit_kind      text check (submit_kind in ('student','auto_deadline','admin')),
-  submit_key       uuid,                       -- idempotency key of the accepted submit
-  session_id       uuid not null default gen_random_uuid(),  -- rotates on every (re)entry
-  shuffle_seed     int  not null,
-  unlock_count     smallint not null default 0,
-  violation_count  int  not null default 0,
-  locked_at        timestamptz,
-  suspended_at     timestamptz,
-  auto_score       numeric(8,2),               -- mcq total, set at submit
-  manual_score     numeric(8,2),               -- essay total, maintained by grade_essay
-  unique (exam_id, student_id)
-);
-create index on public.attempts (exam_id, status);
-create index on public.attempts (deadline_at) where status in ('in_progress','locked');
+| Table | Columns | Notes |
+|---|---|---|
+| `attempts` | `id`, `exam_id`, `exam_version_id`, `student_id`, `status`, `session_id`, `started_at`, `deadline_at`, `last_seen_at`, `unlock_count` (0–3), `violation_count`, `submitted_at`, `submit_reason` (`student` / `timeout` / `exam_closed` / `admin`), `submit_key`, `auto_score` | One per student per exam (`UNIQUE`). Always points at the version that was approved when the student started. |
+| `attempt_answers` | `attempt_id`, `exam_item_id`, `selected_option_id`, `essay_text`, `client_seq`, `saved_at`, `auto_points` | Upserted by `sync_attempt` only when the incoming `client_seq` is higher. Never deleted or cleared by lock, suspension, expiry, close or cancel. |
+| `attempt_events` | `id`, `attempt_id`, `type`, `detail`, `client_event_id`, `actor_id`, `ip`, `user_agent`, `created_at` | Append-only for every role including the owner (trigger). `UNIQUE (attempt_id, client_event_id)` makes reports idempotent. |
+| `unlock_codes` | `attempt_id`, `exam_id`, `student_id`, `code_hash`, `issued_by`, `issued_at`, `expires_at`, `used_at`, `revoked_at`, `failed_tries` | SHA-256 of `attempt_id:code`. No API role can read this table at all. |
 
--- Narrow, frequently updated; kept out of attempts to avoid bloating the wide row.
-create table public.attempt_presence (
-  attempt_id   uuid primary key references public.attempts(id) on delete cascade,
-  last_seen_at timestamptz not null default now()
-) with (fillfactor = 70);
+Attempt status:
 
-create table public.attempt_answers (
-  attempt_id          uuid not null references public.attempts(id) on delete cascade,
-  exam_item_id        uuid not null references public.exam_items(id),
-  selected_option_ids uuid[],
-  essay_text          text check (char_length(essay_text) <= 20000),
-  client_seq          bigint not null,         -- per-question counter from the client
-  saved_at            timestamptz not null default now(),
-  auto_points         numeric(6,2),            -- set at submit for mcq
-  primary key (attempt_id, exam_item_id)
-) with (fillfactor = 70);
-
-create table public.attempt_events (
-  id              bigint generated always as identity primary key,
-  attempt_id      uuid not null references public.attempts(id) on delete cascade,
-  type            text not null check (type in (
-                    'started','resumed','tab_hidden','window_blur','fullscreen_exit',
-                    'heartbeat_gap','session_takeover','locked','unlock_failed','unlocked',
-                    'suspended','reinstated','time_extended','submitted','auto_submitted')),
-  actor_id        uuid references public.profiles(id),
-  client_event_id uuid,                        -- dedupes client retries
-  detail          jsonb not null default '{}',
-  ip              inet,
-  user_agent      text,
-  created_at      timestamptz not null default now(),  -- server time, authoritative
-  unique (attempt_id, client_event_id)
-);
-create index on public.attempt_events (attempt_id, created_at);
-
-create table public.unlock_codes (
-  id            uuid primary key default gen_random_uuid(),
-  attempt_id    uuid not null references public.attempts(id) on delete cascade,
-  code_hash     bytea not null,                -- sha256(attempt_id || ':' || code)
-  issued_by     uuid not null references public.profiles(id),
-  issued_at     timestamptz not null default now(),
-  expires_at    timestamptz not null,
-  failed_tries  smallint not null default 0,   -- code is dead at 5
-  used_at       timestamptz,
-  revoked_at    timestamptz
-);
--- At most one live code per attempt; issuing a new one revokes the old one.
-create unique index on public.unlock_codes (attempt_id)
-  where used_at is null and revoked_at is null;
-
-create table public.essay_grades (
-  attempt_id   uuid not null,
-  exam_item_id uuid not null,
-  grader_id    uuid not null references public.profiles(id),
-  points       numeric(6,2) not null check (points >= 0),
-  feedback     text,
-  graded_at    timestamptz not null default now(),
-  primary key (attempt_id, exam_item_id),
-  foreign key (attempt_id, exam_item_id)
-    references public.attempt_answers(attempt_id, exam_item_id) on delete cascade
-);
+```
+            violation, unlocks left            code redeemed (unlock_count + 1)
+in_progress ─────────────────────────► locked ───────────────────────────────► in_progress
+     │        violation, none left        │
+     ├────────────────────────────────► suspended ──reinstate (admin, reason)──► in_progress
+     │                                    └──finalize (admin, reason)──────────► submitted
+     ├── submit / deadline / exam closed ─► submitted          (also from locked)
+     └── emergency cancel (admin) ────────► cancelled          (also from locked, suspended)
 ```
 
-Notes:
+Rules, all enforced inside the functions:
 
-- One attempt per student per exam. A re-sit is a new exam, or a later migration adding `attempt_no`.
-- Answers are never deleted or cleared by lock, suspension or expiry. Those only change
-  `attempts.status`.
-- A 6-digit code is short enough to brute-force offline from its hash. The protection is the
-  5-minute lifetime, single use, binding to one attempt and the five-try limit, not the hash.
+- **Time**: `deadline_at = least(started_at + duration, exam.closes_at)`, set by the server. Every
+  student function first checks `now() >= deadline_at` and, if so, submits the attempt with what was
+  saved before doing anything else. The timer keeps running while locked. Nothing sent by the browser
+  can move the deadline; only `extend_attempt` (admin, reason) can, and it writes a `time_extended`
+  event and an audit entry with the old and new deadline.
+- **One session**: entering an attempt again rotates `session_id`. A request with an old id is refused
+  with `SESSION_REPLACED` and a `session_takeover` event is recorded.
+- **Lock**: `tab_hidden` and `window_blur` always lock; `fullscreen_exit` locks when the policy
+  requires fullscreen, otherwise it is only recorded. A locked attempt accepts no answers and
+  `get_attempt_paper` returns no questions.
+- **Unlock**: `max_unlocks` (0–3) successful unlocks per attempt. The violation after the last one
+  suspends. Reinstatement does not reset the count, so the next violation suspends again.
+- **Immutability**: `exam_items` and `exam_item_keys` can never be updated or deleted, by anyone.
+  `exam_versions` rows cannot be deleted, and cannot be updated once an attempt uses them. An exam
+  with attempts cannot be withdrawn (`reopen_exam` → `EXAM_HAS_ATTEMPTS`), edited, archived or
+  deleted; only `close_exam` and `cancel_exam` may change its status.
 
 ### 3.5 Audit
 
@@ -293,8 +235,10 @@ Helpers (in schema `app`, `STABLE`):
 | `exam_staff`, `exam_classrooms` | none | read own / staffed | read all |
 | `exam_items` | **none** (via RPC only) | read if exam staff | read |
 | `exam_item_keys` | **none** | read if exam staff | read |
-| `attempts`, `attempt_answers`, `attempt_events`, `attempt_presence` | **none** (via RPC only) | read if exam staff | read |
+| `attempts`, `attempt_answers`, `attempt_events` | **none** (via RPC only, not even their own rows) | read if exam staff | read |
 | `unlock_codes` | none | none (via RPC only) | none (via RPC only) |
+
+No API role holds `INSERT`, `UPDATE`, `DELETE` or `TRUNCATE` on the four runtime tables either.
 | `essay_grades` | none | read if exam staff; write via RPC | read |
 | `audit_logs` | none | none | read |
 
@@ -308,34 +252,46 @@ at all: staff read through RLS and write only through the functions in section 3
 ## 5. RPC functions
 
 All are `SECURITY DEFINER`, `SET search_path = ''`, `REVOKE ALL FROM public, anon`, `GRANT EXECUTE TO
-authenticated`. Each one begins by checking `auth.uid()` and the role claim, and takes
+authenticated`. Each begins by checking `auth.uid()` and the caller's role from `profiles`, and takes
 `SELECT … FOR UPDATE` on the attempt row before reading state.
 
-### Student
+### Student (built)
+
+They return `{ ok, reason?, status, server_now, deadline_at, unlocks_used, max_unlocks, … }` instead
+of raising for expected refusals, so that events recorded on the way are committed. An attempt that is
+not the caller's is `P0002` (not found).
 
 | Function | Behaviour |
 |---|---|
-| `start_attempt(exam_id)` | Checks: exam approved, inside the window, student is in an assigned classroom. Inserts with `ON CONFLICT (exam_id, student_id) DO NOTHING`, then returns the existing or new attempt. On re-entry it rotates `session_id` and logs `resumed`. |
-| `get_attempt_paper(attempt_id)` | Returns items from `exam_items` in shuffled order, the saved answers, and `status`, `deadline_at`, `server_now`. Never joins `exam_item_keys`. |
-| `sync_attempt(attempt_id, session_id, answers jsonb)` | Rejects if not owner, wrong session, status ≠ `in_progress`, or past deadline + 5 s. Upserts all answers in one statement with `WHERE excluded.client_seq > attempt_answers.client_seq`. Updates presence. Evaluates the heartbeat gap. Finalizes if the deadline has passed. Returns `status`, `server_now`, `deadline_at`, and the accepted sequence numbers. |
-| `report_violation(attempt_id, session_id, type, client_event_id, detail)` | Inserts the event (duplicate `client_event_id` is a no-op). If `in_progress`: when `unlock_count >= max_unlocks` → `suspended`, otherwise → `locked`. Already locked or suspended: event recorded, no state change. |
-| `redeem_unlock_code(attempt_id, code)` | Requires status `locked`. Finds the live code; wrong code increments `failed_tries` (revoked at 5) and logs `unlock_failed`. Right code: marks used, `unlock_count + 1`, status `in_progress`, rotates `session_id`, logs `unlocked`. |
-| `submit_attempt(attempt_id, idempotency_key)` | Already submitted → returns the stored result. Otherwise sets `submitted`, grades MCQ against `exam_item_keys`, writes `auto_points` and `auto_score`. Allowed from `in_progress` and `locked`; not from `suspended`. |
-| `get_attempt_result(attempt_id)` | Returns scores only when `results_released_at` is set. |
+| `start_attempt(exam_id, device)` | Exam must be `approved`, inside its window, and assigned to one of the student's classrooms. `INSERT … ON CONFLICT DO NOTHING`, so parallel calls create one attempt. On re-entry: rotates `session_id`, records `resumed`. |
+| `get_attempt_paper(attempt_id, session_id)` | While `in_progress`: items and options in a per-attempt stable shuffled order, plus saved answers. In any other status: state only. Never reads `exam_item_keys`. |
+| `sync_attempt(attempt_id, session_id, answers)` | Autosave and heartbeat. Validates that each item is on this paper and each option belongs to its item; upserts where `client_seq` is higher; reports accepted sequence numbers (a resend is acknowledged again). Records a `heartbeat_gap` when the silence exceeded the policy, and locks if the policy says so. |
+| `report_violation(attempt_id, session_id, type, client_event_id, detail)` | Records the event once; then `locked`, or `suspended` when no unlock is left. |
+| `redeem_unlock_code(attempt_id, code)` | Only while `locked`. Checks the latest live code of this attempt; a wrong code counts a failed try (dead after 5). Success: code used, `unlock_count + 1`, `in_progress`, new `session_id`. |
+| `submit_attempt(attempt_id, idempotency_key)` | From `in_progress` or `locked`. Grades multiple choice into `auto_points` / `auto_score`. A repeat returns the same outcome. Returns no score. |
+| `student_exam_list()` | Schedule with the student's own attempt id and status. |
 
-### Staff (attempt-related, Day 3–4; question and exam functions are in sections 3.2–3.3)
+### Staff (built)
 
 | Function | Caller | Behaviour |
 |---|---|---|
-| `issue_unlock_code(attempt_id)` | per `unlock_issuers` | Requires status `locked`. Revokes any live code, stores the hash, returns the plaintext code **once**. |
-| `grade_essay(attempt_id, exam_item_id, points, feedback)` | grader, owner, admin | Requires a submitted attempt and `points <= item.points`. Upserts the grade and recomputes `manual_score`. |
-| `release_results(exam_id)` | owner, admin | Sets `results_released_at`. |
-| `reinstate_attempt(attempt_id, reason)` | admin | `suspended` → `in_progress`; reason is mandatory. |
-| `extend_attempt(attempt_id, seconds, reason)` | admin | Moves `deadline_at` forward. |
-| `exam_monitor(exam_id)` | exam staff, admin | One aggregate result: per-student status, last seen, unlock and violation counts. |
-| `finalize_expired_attempts()` | `pg_cron`, every minute | Submits `in_progress` and `locked` attempts whose deadline has passed, in batches with `FOR UPDATE SKIP LOCKED`. |
+| `set_exam_staff(exam_id, staff)` | owner, admin | Assign proctors and graders. |
+| `issue_unlock_code(attempt_id)` | owner or proctor of the exam, or admin; admin only when the policy says `admin_only` | Attempt must be `locked` with unlocks left. Revokes any live code; returns the 6-digit code once. |
+| `reinstate_attempt(attempt_id, reason)` | admin | `suspended` → `in_progress`. Refused when the student's time is over. |
+| `extend_attempt(attempt_id, minutes, reason)` | admin | 1–180 minutes for one student; counted from now if the deadline already passed. |
+| `finalize_suspended_attempt(attempt_id, reason)` | admin | Accept a suspended attempt as submitted with its saved answers. |
+| `close_exam(exam_id)` | owner, admin | `approved` → `closed`; open attempts are submitted. |
+| `cancel_exam(exam_id, reason)` | admin | Emergency: exam and unfinished attempts → `cancelled`. Nothing is deleted. |
+| `exam_monitor(exam_id)` | exam staff, admin | One row per assigned student with status, last seen, counts. |
+| `staff_directory()` | staff | Names of active teachers and admins. |
+| `finalize_expired_attempts()` | `pg_cron` only | Backstop: submits attempts past their deadline that nobody touched. |
 
-Every state-changing function writes `attempt_events` and/or `audit_logs` in the same transaction.
+Every state-changing function writes `attempt_events` and, for staff actions, `audit_logs` in the same
+transaction.
+
+### Planned (Day 4)
+
+`grade_essay`, `release_results`, `get_attempt_result`.
 
 ## 6. Storage buckets (all private) — planned, none created yet
 

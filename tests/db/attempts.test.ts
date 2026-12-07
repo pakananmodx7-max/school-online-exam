@@ -10,7 +10,6 @@ import { anonClient, createTestUser, signIn, withPg, type TestUser } from "../he
  * except for arranging an approved exam.
  */
 
-type Exam = Awaited<ReturnType<typeof openExam>>;
 let adminB: Browser, teacherB: Browser;
 let admin: SupabaseClient, owner: SupabaseClient, proctor: SupabaseClient, outsider: SupabaseClient;
 let proctorUser: TestUser;

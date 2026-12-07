@@ -47,119 +47,36 @@ Error envelope:
 
 There is no self-registration. Accounts are created by the admin roster import.
 
-## 3. Student — exam runtime
+## 3. Student — exam runtime (built)
 
-| Method | Path | Role | Purpose |
-|---|---|---|---|
-| GET | `/api/student/exams` | S | **Built.** Approved exams for the student's classrooms: `{ server_now, items: [{ id, title, subject_name, opens_at, closes_at, duration_minutes, item_count }] }`. `attempt_status` is added on Day 3. The other rows of this table are Day 3–4. |
-| POST | `/api/student/exams/{examId}/attempt` | S | Start or resume. Idempotent. |
-| GET | `/api/student/attempts/{id}` | S | Paper, saved answers and state. |
-| POST | `/api/student/attempts/{id}/sync` | S | Autosave + heartbeat. |
-| POST | `/api/student/attempts/{id}/violations` | S | Report a detected event. |
-| POST | `/api/student/attempts/{id}/unlock` | S | Redeem a teacher-issued code. |
-| POST | `/api/student/attempts/{id}/submit` | S | Final submission. Idempotent. |
-| GET | `/api/student/attempts/{id}/result` | S | Scores, after release. |
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/student/exams` | Schedule: `{ server_now, items: [{ id, title, subject_name, opens_at, closes_at, duration_minutes, item_count, exam_status, attempt_id, attempt_status }] }`. |
+| POST | `/api/student/exams/{examId}/attempt` | Start or come back. Body `{ device? }`. Returns the state plus `session_id` and `resumed`. Coming back replaces the previous session. |
+| GET | `/api/student/attempts/{id}?session_id=` | State, and while `in_progress` the paper (`items`) and saved `answers`. No key data ever. |
+| POST | `/api/student/attempts/{id}/sync` | Autosave + heartbeat. Body `{ session_id, answers: [{ item_id, option_id?, text?, seq }] }`. Returns `accepted: [{ item_id, seq }]`. |
+| POST | `/api/student/attempts/{id}/violations` | Body `{ session_id, type, client_event_id }`, `type` = `tab_hidden` / `window_blur` / `fullscreen_exit`. |
+| POST | `/api/student/attempts/{id}/unlock` | Body `{ code }`. On success a new `session_id`. |
+| POST | `/api/student/attempts/{id}/submit` | Body `{ idempotency_key }`. Idempotent. No score. |
+| GET | `/api/student/attempts/{id}/result` | Day 4. |
 
-### POST `/api/student/exams/{examId}/attempt`
-
-Response `200`:
+Every runtime answer carries the state:
 
 ```json
-{ "data": {
-    "attempt_id": "uuid", "session_id": "uuid", "status": "in_progress",
-    "started_at": "…", "deadline_at": "…", "server_now": "…", "resumed": false
-} }
+{ "data": { "ok": true, "status": "in_progress", "server_now": "…", "deadline_at": "…",
+            "unlocks_used": 1, "max_unlocks": 3, "require_fullscreen": true } }
 ```
 
-Errors: `EXAM_NOT_OPEN`, `FORBIDDEN` (not assigned), `ATTEMPT_SUBMITTED`.
-A second call returns the same attempt with a new `session_id`; the older tab's next write gets
-`SESSION_SUPERSEDED`.
+Expected refusals come back with **HTTP 200**, `ok: false` and a `reason`
+(`ATTEMPT_LOCKED`, `ATTEMPT_SUSPENDED`, `ATTEMPT_SUBMITTED`, `ATTEMPT_CANCELLED`, `SESSION_REPLACED`,
+`ATTEMPT_NOT_LOCKED`, `UNLOCK_CODE_INVALID`), because the page needs the current state either way and
+the events recorded during the call must be kept. HTTP errors are used for: not signed in (`401`),
+wrong role (`403`), an attempt or exam that is not the caller's (`404`), a malformed body (`400`), and
+an exam that cannot be started (`409` with `EXAM_NOT_OPEN_YET`, `EXAM_WINDOW_ENDED`, `EXAM_NOT_OPEN`).
 
-### GET `/api/student/attempts/{id}`
-
-```json
-{ "data": {
-    "status": "in_progress", "deadline_at": "…", "server_now": "…",
-    "unlocks_used": 1, "max_unlocks": 3,
-    "policy": { "require_fullscreen": true },
-    "items": [
-      { "id": "uuid", "type": "mcq", "points": 1,
-        "stem": "…", "image_url": "signed-url-or-null",
-        "options": [ { "id": "uuid", "body": "…" } ] },
-      { "id": "uuid", "type": "essay", "points": 10, "stem": "…" }
-    ],
-    "answers": [
-      { "item_id": "uuid", "selected_option_ids": ["uuid"], "essay_text": null, "client_seq": 4 }
-    ]
-} }
-```
-
-The response type has no field for correctness, rubric or model answer. A contract test asserts that
-the serialized response contains no key material. When `status` is `locked` or `suspended`, `items`
-is omitted, so the paper is not readable while locked.
-
-### POST `/api/student/attempts/{id}/sync`
-
-Request:
-
-```json
-{ "session_id": "uuid",
-  "answers": [
-    { "item_id": "uuid", "selected_option_ids": ["uuid"], "client_seq": 5 },
-    { "item_id": "uuid", "essay_text": "…", "client_seq": 12 }
-  ] }
-```
-
-`answers` may be empty (pure heartbeat). Maximum 100 answers and 256 KB per request.
-
-Response `200`:
-
-```json
-{ "data": { "status": "in_progress", "server_now": "…", "deadline_at": "…",
-            "accepted": [ { "item_id": "uuid", "client_seq": 5 } ] } }
-```
-
-- An answer whose `client_seq` is not greater than the stored one is ignored and still reported as
-  accepted with the stored sequence. Retries are therefore safe.
-- `423 ATTEMPT_LOCKED` / `ATTEMPT_SUSPENDED`: nothing is written. The client keeps the answers queued
-  and shows the lock screen.
-- `409 ATTEMPT_EXPIRED`: the attempt has been finalized with what was already saved.
-
-### POST `/api/student/attempts/{id}/violations`
-
-Request:
-
-```json
-{ "session_id": "uuid", "type": "tab_hidden", "client_event_id": "uuid",
-  "detail": { "client_time": "…" } }
-```
-
-`type` ∈ `tab_hidden | window_blur | fullscreen_exit`. Response `200`:
-
-```json
-{ "data": { "status": "locked", "unlocks_used": 1, "max_unlocks": 3 } }
-```
-
-`status` is `suspended` when no unlocks remain. Sent with `fetch(..., { keepalive: true })` so it
-survives the page being hidden. The event time recorded is the server's.
-
-### POST `/api/student/attempts/{id}/unlock`
-
-Request `{ "code": "483920" }`. Response `200`:
-
-```json
-{ "data": { "status": "in_progress", "session_id": "uuid", "unlocks_used": 2,
-            "max_unlocks": 3, "server_now": "…", "deadline_at": "…" } }
-```
-
-Errors: `422 UNLOCK_CODE_INVALID` with `tries_left`, `409 INVALID_STATE` (not locked),
-`423 ATTEMPT_SUSPENDED`.
-
-### POST `/api/student/attempts/{id}/submit`
-
-Request `{ "idempotency_key": "uuid" }`. The client first flushes its queue through `sync`.
-Response `200`: `{ "data": { "status": "submitted", "submitted_at": "…" } }`.
-Repeating the call, with the same or a different key, returns the same body. No score is returned.
+Client behaviour the server is designed for: call `sync` when an answer changes and at least every
+20 seconds; keep unsent answers and retry with the same `seq`; compute the countdown from
+`deadline_at − server_now`, never from the device clock.
 
 ## 4. Teacher
 
@@ -221,15 +138,20 @@ Nothing is dropped silently:
 
 Not built: spreadsheet question import, images on questions.
 
-### Planned (Day 3–4)
+### Built (Day 3) — exam control
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| PUT | `/api/teacher/exams/{id}/staff` | owner, A | Assign proctors and graders. |
-| POST | `/api/teacher/exams/{id}/close` | owner, A | Close early; open attempts are finalized. |
-| GET | `/api/teacher/exams/{id}/monitor` | T*, A | Live table: student, status, last seen, unlocks used, violation count, answered count. Polled every 5 s. |
-| GET | `/api/teacher/attempts/{id}/events` | T*, A | Event history for one attempt. |
-| POST | `/api/teacher/attempts/{id}/unlock-code` | T* or A, per policy | Issue a one-time code. |
+| GET | `/api/teacher/exams/{id}/monitor` | T*, A | Counts (assigned, not started, in progress, locked, suspended, submitted, cancelled) and one row per assigned student. |
+| GET, PUT | `/api/teacher/exams/{id}/staff` | read: T*, A; write: owner, A | Proctors and graders. Body `{ staff: [{ teacher_id, duty }] }`. |
+| POST | `/api/teacher/exams/{id}/close` | owner, A | End the exam now; open attempts are submitted. |
+| GET | `/api/teacher/attempts/{id}/events` | T*, A | Event history of one attempt. |
+| POST | `/api/teacher/attempts/{id}/unlock-code` | owner / proctor, or A (A only when the policy says so) | Issue a one-time code. `201`. |
+
+### Planned (Day 4)
+
+| Method | Path | Role | Purpose |
+|---|---|---|---|
 | GET | `/api/teacher/exams/{id}/grading` | grader, A | Essay answers ordered by classroom, then student; names shown; progress counts. |
 | PUT | `/api/teacher/grading/{attemptId}/{itemId}` | grader, A | Body `{ points, feedback }`; can be saved and continued later. |
 | POST | `/api/teacher/exams/{id}/release` | owner, A | Release results to students. |
@@ -250,7 +172,7 @@ Response `201`:
 ```
 
 The code is shown once and cannot be fetched again. Issuing again revokes the earlier code.
-Errors: `409 INVALID_STATE` (attempt not locked), `403 FORBIDDEN` (policy is `admin_only`).
+Errors: `409` with reason `ATTEMPT_NOT_LOCKED` or `UNLOCK_LIMIT_REACHED`, `403` (not a proctor of this exam, or the policy is `admin_only`), `404` (not staff of this exam).
 
 ## 5. Academic Admin
 
@@ -268,9 +190,10 @@ Errors: `409 INVALID_STATE` (attempt not locked), `403 FORBIDDEN` (policy is `ad
 | GET, PUT | `/api/admin/settings/exam-policy` | Default unlock policy for new exams. **Built.** |
 | POST | `/api/admin/exams/{id}/review` | `{ decision: "approve", note? }` or `{ decision: "return", note }` (reason required). Only while `pending_approval`; otherwise `409`. **Built.** |
 | GET, PUT | `/api/admin/exams/{id}/policy` | Per-exam policy: `max_unlocks` (0–3), `unlock_code_ttl_seconds`, `unlock_issuers`, `require_fullscreen`, `heartbeat_gap_action`, `heartbeat_gap_seconds`. **Built.** |
-| POST | `/api/admin/attempts/{id}/reinstate` | Body `{ reason }`. Suspended → in progress. |
-| POST | `/api/admin/attempts/{id}/extend` | Body `{ seconds, reason }`. |
-| POST | `/api/admin/attempts/{id}/finalize` | Body `{ reason }`. Accept a suspended attempt as submitted with its saved answers. |
+| POST | `/api/admin/attempts/{id}/reinstate` | Body `{ reason }`. Suspended → in progress. **Built.** |
+| POST | `/api/admin/attempts/{id}/extend` | Body `{ minutes (1–180), reason }`. **Built.** |
+| POST | `/api/admin/attempts/{id}/finalize` | Body `{ reason }`. Accept a suspended attempt as submitted with its saved answers. **Built.** |
+| POST | `/api/admin/exams/{id}/cancel` | Body `{ reason }`. Emergency cancellation of an approved or closed exam; nothing is deleted. **Built.** |
 | GET | `/api/admin/audit-logs` | Filter by actor, action, entity, time range; cursor paging. |
 | GET | `/api/admin/audit-logs/export` | CSV. |
 

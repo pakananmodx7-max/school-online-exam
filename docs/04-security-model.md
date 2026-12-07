@@ -1,7 +1,8 @@
 # 04 — Security Model
 
-Status: controls for identity, the question bank and exam approval are **built and tested**; the
-exam runtime (sections 6 and most of 7) is still **proposed** until Day 3. Each control has a test
+Status: controls for identity, the question bank, exam approval and the exam runtime (section 6) are
+**built and tested** locally. Still proposed: Turnstile, Cloudflare rules, CSP, and anything that
+needs the hosted project. Each control has a test
 listed in section 8; a control is not considered in place until that test passes.
 
 ## 1. Trust boundaries
@@ -88,8 +89,8 @@ No secret has a `NEXT_PUBLIC_` name. `.env*` files are git-ignored; `.env.exampl
 | Suspend | Shows the suspended screen | Sets `status = 'suspended'` when a violation arrives with no unlocks left |
 | Time | Displays a countdown | Compares `now()` with `deadline_at` on every write |
 
-If the student removes the lock screen with developer tools, they see a page whose saves return `423`
-and whose paper endpoint returns no questions.
+If the student removes the lock screen with developer tools, they see a page whose saves are refused
+(`ok: false`, `ATTEMPT_LOCKED`) and whose paper endpoint returns no questions.
 
 ### 6.2 Lock and unlock rules
 
@@ -101,20 +102,33 @@ and whose paper endpoint returns no questions.
   default lifetime, single use, dead after 5 wrong tries, at most one live code per attempt. Stored
   hashed; the plaintext is returned once to the issuing teacher.
 - A teacher can issue a code only for an exam they are staff on, and only while the attempt is locked.
-- Only an Academic Admin can reinstate a suspended attempt, and must give a reason.
+- Only an Academic Admin can reinstate a suspended attempt, and must give a reason. Reinstating does
+  not give back unlocks: the next violation suspends again.
+- A code is bound to one attempt (and through it to the student and the exam): its hash includes the
+  attempt id, and it is looked up only among that attempt's codes.
 - Lock, suspension and expiry never modify `attempt_answers`.
 - Every step is written to `attempt_events` with the server timestamp, and staff actions also to
   `audit_logs`.
 
 ### 6.3 Server-side signals that do not depend on honest client code
 
-- **Heartbeat gap**: if no `sync` arrives for longer than `heartbeat_gap_seconds` while the attempt is
-  in progress, the next request records a `heartbeat_gap` event. By default this is a flag on the
+- **Heartbeat gap**: the page calls `sync` at least every 20 seconds. If none arrives for longer than
+  `heartbeat_gap_seconds` while the attempt is in progress, the next request (a `sync` or a re-entry)
+  records a `heartbeat_gap` event. By default this is a flag on the
   teacher's monitor; the admin can set it to lock. It is not a lock by default because school Wi-Fi
   drops would then punish honest students.
 - **Single session**: each entry to an attempt rotates `session_id`. Requests carrying an old one are
   refused and a `session_takeover` event is recorded, so one account cannot sit the exam from two
   browsers at once.
+
+### 6.3a The paper cannot change under a student
+
+Once any student has started, the exam cannot be withdrawn, edited or archived, by its owner or by an
+admin. Independently of that, triggers make frozen questions and keys impossible to update or delete
+for every role including the database owner, and a version that is in use cannot be altered or
+removed. Editing a question in the bank only affects versions created afterwards. The one way to stop
+an exam that has gone wrong is the Academic Admin's emergency cancellation, which needs a reason, is
+audit-logged, and deletes nothing.
 
 ### 6.4 Events are evidence, not verdicts
 
@@ -154,22 +168,23 @@ the school's exam procedure.
 
 | # | Test | Level |
 |---|---|---|
-| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | Data API — **passing for the question and exam tables** (`tests/db/exam-rls.test.ts`, which also covers writes and staff functions); `attempts*` on Day 3 |
-| 2 | `get_attempt_paper` output contains no key, rubric or model-answer field or value | Integration |
-| 3 | Student A cannot read, sync, submit or unlock student B's attempt | Integration |
-| 4 | `sync` is refused when locked, suspended, submitted, after the deadline, or with a stale session | Integration |
-| 5 | Saved answers are byte-identical before and after lock, unlock, suspension and auto-submit | Integration |
-| 6 | Violations 1–3 lock; the violation after the third unlock suspends; `max_unlocks = 0` suspends on the first | Integration |
-| 7 | Unlock code: wrong code, expired code, reused code, another attempt's code, sixth try — all refused | Integration |
-| 8 | 20 parallel `redeem_unlock_code` calls with a valid code produce exactly one unlock | Integration |
-| 9 | 20 parallel `submit` calls produce one submission and one grade | Integration |
-| 10 | Teacher cannot issue a code for an exam they do not staff; teacher cannot write `exam_policies` | Integration — **policy part passing**; code issuing on Day 3 |
-| 11 | Changing the client clock or sending fake timestamps does not extend the attempt | Integration |
+| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | Data API — **passing** (`tests/db/exam-rls.test.ts`, `tests/db/attempts.test.ts`; also covers writes and staff functions) |
+| 2 | `get_attempt_paper` output contains no key, rubric or model-answer field or value | Data API and API — **passing** |
+| 3 | Student A cannot read, sync, submit or unlock student B's attempt | Data API — **passing** |
+| 4 | `sync` is refused when locked, suspended, submitted, cancelled, after the deadline, or with a stale session | Data API — **passing** |
+| 5 | Saved answers are identical before and after lock, unlock, suspension, reinstatement, close and cancel | Data API — **passing** |
+| 6 | Violations 1–3 lock; the violation after the third unlock suspends; `max_unlocks = 0` suspends on the first | Data API — **passing** |
+| 7 | Unlock code: wrong code, expired code, reused code, another attempt's code, a code after five wrong tries — all refused | Data API — **passing** |
+| 8 | 20 parallel `redeem_unlock_code` calls with a valid code produce exactly one unlock | Data API — **passing** |
+| 9 | 20 parallel `submit` calls produce one submission and one grade | Data API — **passing** |
+| 10 | Teacher cannot issue a code for an exam they do not staff (a grader cannot either); teacher cannot write `exam_policies` | Data API — **passing** |
+| 11 | Sending fake timestamps does not extend the attempt; after the deadline the server refuses answers and submits | Data API — **passing** |
 | 12 | Each role is refused on the other roles' routes | Integration — **passing** |
-| 13 | `UPDATE` / `DELETE` on `audit_logs` and `attempt_events` fails for every API role | Data API — **passing for `audit_logs`**; `attempt_events` on Day 3 |
+| 13 | `UPDATE` / `DELETE` / `TRUNCATE` on `audit_logs` and `attempt_events` fails for every role | Data API — **passing** |
 | 14 | Built client bundle contains no service-role key | CI script — **passing** |
 | 15 | Full lock → code → unlock → fourth violation → suspended flow in a real browser | Playwright |
 | 16 | Approval workflow: teacher cannot approve; return needs a reason; no edits while pending or approved; reopening forces re-approval; versions are kept; bank edits do not change a frozen version; frozen content holds no key | Integration — **passing** (`tests/api/exam-approval.test.ts`) |
+| 18 | The paper is immutable once a student has started: no withdraw, edit, archive or delete; frozen items and keys cannot be changed even by the database owner; emergency cancel is admin only with a reason | Data API — **passing** |
 | 17 | Question import: all-or-nothing; content that could not be imported is marked and cannot be saved; database rules hold when the API is bypassed | Integration — **passing** (`tests/api/question-import.test.ts`) |
 
 Database tests run with Vitest against the real Data API using real signed-in users of each role,
