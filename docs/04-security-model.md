@@ -35,9 +35,10 @@ Three layers; each is sufficient alone for the data it guards.
 3. **Function layer** — every RPC re-checks `auth.uid()`, the role claim, ownership of the attempt or
    membership in `exam_staff`.
 
-The role comes from `profiles.role`, injected into the JWT by the custom access token hook. Only an
-admin can change it, and the change is audit-logged. A role change takes effect at the next token
-refresh (≤ 1 hour); deactivating a user also revokes their sessions immediately.
+The role comes from `profiles.role`. RLS and every function look it up in the table, so a role change
+or a deactivation takes effect on the next request. The JWT also carries the role (custom access token
+hook), used only for early page redirects. Only an admin can change a role, a student account can
+never become staff, the last active admin cannot be removed, and each change is audit-logged.
 
 ## 4. Secrets
 
@@ -102,7 +103,16 @@ and whose paper endpoint returns no questions.
   refused and a `session_takeover` event is recorded, so one account cannot sit the exam from two
   browsers at once.
 
-### 6.4 Residual risk
+### 6.4 Events are evidence, not verdicts
+
+`attempt_events` records what was observed (tab hidden, fullscreen left, heartbeat gap, session
+takeover) with server time. The system applies the configured consequence (lock, suspend) but never
+stores or displays a conclusion that a student cheated. Reports show events and counts; deciding what
+they mean is for the teacher and the Academic Admin, and a reinstatement with a reason is the recorded
+outcome of that decision. A dropped Wi-Fi connection and a deliberate tab switch can look the same to
+the browser.
+
+### 6.5 Residual risk
 
 A student who modifies the page can stop it from reporting tab switches. The heartbeat and session
 checks narrow this but do not close it, and nothing here detects a phone or a neighbour. These
@@ -131,7 +141,7 @@ the school's exam procedure.
 
 | # | Test | Level |
 |---|---|---|
-| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | pgTAP |
+| 1 | With a student JWT, direct `SELECT` on `questions`, `question_keys`, `exam_items`, `exam_item_keys`, `attempts`, `attempt_answers` returns no rows or permission denied | Data API |
 | 2 | `get_attempt_paper` output contains no key, rubric or model-answer field or value | Integration |
 | 3 | Student A cannot read, sync, submit or unlock student B's attempt | Integration |
 | 4 | `sync` is refused when locked, suspended, submitted, after the deadline, or with a stale session | Integration |
@@ -142,7 +152,11 @@ the school's exam procedure.
 | 9 | 20 parallel `submit` calls produce one submission and one grade | Integration |
 | 10 | Teacher cannot issue a code for an exam they do not staff; teacher cannot write `exam_policies` | Integration |
 | 11 | Changing the client clock or sending fake timestamps does not extend the attempt | Integration |
-| 12 | Each role is refused on the other roles' routes | Integration |
-| 13 | `UPDATE` / `DELETE` on `audit_logs` and `attempt_events` fails for every API role | pgTAP |
-| 14 | Built client bundle contains no service-role key | CI script |
+| 12 | Each role is refused on the other roles' routes | Integration — **passing** |
+| 13 | `UPDATE` / `DELETE` on `audit_logs` and `attempt_events` fails for every API role | Data API — **passing for `audit_logs`**; `attempt_events` on Day 3 |
+| 14 | Built client bundle contains no service-role key | CI script — **passing** |
 | 15 | Full lock → code → unlock → fourth violation → suspended flow in a real browser | Playwright |
+
+Database tests run with Vitest against the real Data API using real signed-in users of each role,
+instead of pgTAP as first planned: this exercises the same path an attacker would use, including the
+token hook.

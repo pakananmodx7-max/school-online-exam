@@ -9,36 +9,43 @@ Rules for every item:
 
 Order is by risk: exam integrity and data safety first, reporting polish last.
 
-## Before Day 1 — decisions needed from the school
+## Decisions confirmed by the school
 
-- [ ] Supabase plan and compute size (plan assumes Pro, Small or larger) and Vercel Pro
-- [ ] Domain on Cloudflare, and the school network's public IP addresses
-- [ ] Student devices: computers / Chromebooks / iPads (fullscreen does not work on iPhones)
-- [ ] Student sign-in identifier (plan assumes student code + password)
-- [ ] Confirm: the timer keeps running while an attempt is locked
-- [ ] Confirm: an Academic Admin may reinstate a suspended attempt
-- [ ] Sample roster file and sample question file in the school's real format
+- Supabase Pro (Small compute or larger), Vercel Pro, Cloudflare, k6
+- Devices: Windows, macOS, Chromebook, iPad. iPhone is not a supported exam device in this release
+- Students sign in with student code + personal password; roster import from Excel; password reset by admin
+- The timer keeps running while an attempt is locked; an Academic Admin can add time per student
+- An Academic Admin can reinstate a suspended attempt, with a mandatory reason and an audit entry
+- Saved answers are never deleted by lock, suspension, expiry or reinstatement
+- Security events are records, not verdicts: the system never labels a student as having cheated
 
-## Day 1 — Foundation, authentication, RBAC
+Still needed from the school: the domain on Cloudflare, the school network's public IP addresses, and
+a real roster file to check the import against.
 
-- [ ] Scaffold Next.js + TypeScript strict, ESLint, Prettier, Vitest, Playwright **[H]**
-- [ ] Local Supabase; CI pipeline: typecheck, lint, unit, database tests, build **[O]**
-- [ ] Migrations `0001`, `0002`, `0006`: helpers, identity, audit log **[O]**
-- [ ] Custom access token hook adding `user_role` **[O]**
-- [ ] RLS for identity tables + pgTAP tests **[O]**
-- [ ] Server Supabase clients; `server-only` guard on the admin client; bundle-leak CI check (test 14) **[O]**
-- [ ] Login with Turnstile, logout, session middleware, role redirects **[S]**
-- [ ] `requireRole` guard + role-matrix test (test 12) **[O]**
-- [ ] App shells for the three roles **[S]**
-- [ ] Admin: users, classrooms, subjects; roster import (dry run + commit) **[S]**
-- [ ] Review of RLS and the token hook **[F]**
+## Day 1 — Foundation, authentication, RBAC — done
 
-**Gate:** three seeded users sign in and reach only their own area; tests 12, 13, 14 pass; build green.
+- [x] Scaffold Next.js 16 + TypeScript strict, ESLint, Vitest, Playwright **[H]**
+- [x] Local Supabase; CI pipeline: typecheck, lint, build, bundle scan, integration, e2e **[O]**
+- [x] Migrations `0001` helpers, `0002` audit log, `0003` identity (RLS ships with each table) **[O]**
+- [x] Custom access token hook adding `user_role`; refuses inactive accounts **[O]**
+- [x] RLS for identity tables, tested as each role directly against the Data API **[O]**
+- [x] Server Supabase clients; `server-only` + ESLint guard on the service client; bundle scan (test 14) **[O]**
+- [x] Login (Turnstile-ready), logout, session proxy, role redirects, forced password change **[S]**
+- [x] `requireRole` guard + role matrix over every admin route (test 12) **[O]**
+- [x] App shells for the three roles **[S]**
+- [x] Admin: users, classrooms, subjects; Excel roster import (dry run + batched commit); password reset **[S]**
+- [x] Append-only audit log (test 13); login throttling per sign-in name **[O]**
+- [x] Review of RLS and the token hook **[F]**
+
+**Gate met:** 103 integration tests and the browser flow pass locally; build is green; tests 12, 13, 14 pass.
+
+Not verified on Day 1: Turnstile (needs the hosted project and real keys) and anything on hosted
+Supabase or Vercel. Both are local-only so far.
 
 ## Day 2 — Question bank, import, scheduling
 
 - [ ] Migrations `0003`, `0004` + RLS **[O]**
-- [ ] pgTAP: student cannot read questions, keys, exams, items (test 1) **[O]**
+- [ ] Data API test: student cannot read questions, keys, exams, items (test 1) **[O]**
 - [ ] Question CRUD API and editor (MCQ, essay), image upload to private bucket **[S]**
 - [ ] Rich-text sanitization on write + XSS test **[O]**
 - [ ] Bulk import: template, parser, validation, dry-run report, transactional commit; tests with bad files **[O]**
@@ -60,6 +67,8 @@ Order is by risk: exam integrity and data safety first, reporting polish last.
 - [ ] Student API routes for all of the above **[O]**
 - [ ] Student exam shell: paper, navigation, timer, offline queue with replay **[S]**
 - [ ] Violation detector, fullscreen gate, lock screen, code entry, suspended screen **[S]**
+- [ ] Device compatibility check before the exam (fullscreen, visibility events, storage, clock offset, connection); result stored per student **[S]**
+- [ ] Reconnect after a network drop: queued answers replay, attempt resumes with a new session **[S]**
 - [ ] Teacher monitor with unlock-code issuing **[S]**
 - [ ] Playwright: full lock/unlock/suspend flow (test 15) **[S]**
 - [ ] k6 script and seed data; smoke run at 50 VUs on staging **[O]**
@@ -88,6 +97,7 @@ Order is by risk: exam integrity and data safety first, reporting polish last.
 - [ ] After each run, verify every answer k6 sent is in the database (no lost writes) **[O]**
 - [ ] Cloudflare: WAF rules, school IP allow-list, origin lock to Cloudflare, SSL Full (strict) **[O]**
 - [ ] Security headers and CSP; dependency audit **[O]**
+- [ ] Monitoring: API error rate and latency (Vercel), database CPU / connections / slow queries (Supabase), alert thresholds, health endpoint **[O]**
 - [ ] Full system audit: every table's RLS, every function's checks, secrets, student responses **[F]**
 - [ ] Fix audit findings and re-run the full test suite **[O]**
 - [ ] Production migration, admin bootstrap, backup and point-in-time recovery check **[O]**

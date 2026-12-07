@@ -43,7 +43,7 @@ Error envelope:
 | POST | `/api/auth/login` | public | Body `{ identifier, password, turnstile_token }`. The server passes the Turnstile token to Supabase Auth, which verifies it. Sets the session cookie. Response `{ role, full_name }`. |
 | POST | `/api/auth/logout` | any | Clears the session. |
 | GET | `/api/auth/me` | any | `{ id, role, full_name }`. |
-| POST | `/api/auth/password` | any | Change own password. |
+| POST | `/api/auth/password` | any | Change own password; the current password is re-checked. Mandatory while the account has a temporary password: until then every other API answers `403 PASSWORD_CHANGE_REQUIRED`. |
 
 There is no self-registration. Accounts are created by the admin roster import.
 
@@ -223,8 +223,10 @@ prefixed with `'` on export.
 | GET | `/api/admin/dashboard` | Exams today and their counts: assigned, started, locked, suspended, submitted. |
 | GET, POST | `/api/admin/users` | List / create a teacher or student. |
 | PATCH | `/api/admin/users/{id}` | Change role, deactivate, reset password. |
-| POST | `/api/admin/users/import` | Roster dry run (students, classrooms). |
-| POST | `/api/admin/users/import/{jobId}/commit` | Create accounts. |
+| POST | `/api/admin/users/{id}/reset-password` | New temporary password, returned once; forces a change at next sign-in. |
+| GET | `/api/admin/users/import/template` | Excel roster template. |
+| POST | `/api/admin/users/import/validate` | Multipart `.xlsx`. Dry run: row errors and the valid rows. Writes nothing. |
+| POST | `/api/admin/users/import/commit` | JSON `{ academic_year, rows }`, at most 50 rows per call; the page sends batches in turn. Re-sending is safe. |
 | GET, POST, PATCH | `/api/admin/classrooms[/{id}]` | Manage classrooms and membership. |
 | GET, POST, PATCH | `/api/admin/subjects[/{id}]` | Manage subjects. |
 | GET, PUT | `/api/admin/settings/exam-policy` | Default unlock policy for new exams. |

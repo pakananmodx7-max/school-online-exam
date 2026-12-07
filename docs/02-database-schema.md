@@ -29,18 +29,20 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
 
 ## 2. Migration order
 
-| File | Contents |
-|---|---|
-| `0001_extensions_and_helpers.sql` | `pgcrypto`, `pg_cron`, `app` schema, helper functions |
-| `0002_identity.sql` | `profiles`, `classrooms`, `classroom_students`, access-token hook |
-| `0003_question_bank.sql` | `subjects`, `questions`, `question_options`, `question_keys`, `import_jobs` |
-| `0004_exams.sql` | `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_items`, `exam_item_keys`, `system_settings` |
-| `0005_attempts.sql` | `attempts`, `attempt_presence`, `attempt_answers`, `attempt_events`, `unlock_codes`, `essay_grades` |
-| `0006_audit.sql` | `audit_logs`, immutability triggers |
-| `0007_rls.sql` | All policies and grants |
-| `0008_rpc_student.sql` | `start_attempt`, `get_attempt_paper`, `sync_attempt`, `report_violation`, `redeem_unlock_code`, `submit_attempt`, `get_attempt_result` |
-| `0009_rpc_staff.sql` | `publish_exam`, `issue_unlock_code`, `grade_essay`, `release_results`, `reinstate_attempt`, `extend_attempt`, monitor and report functions |
-| `0010_cron.sql` | `finalize_expired_attempts` schedule |
+| File | Contents | State |
+|---|---|---|
+| `0001_extensions_and_helpers.sql` | `pgcrypto`, `app` schema, default privileges revoked, request helpers | applied |
+| `0002_audit.sql` | `audit_logs`, append-only triggers, `app.audit`, row-change trigger | applied |
+| `0003_identity.sql` | `profiles`, `classrooms`, `classroom_students`, `subjects`, role helpers, RLS, access-token hook, login throttling | applied |
+| `0004_question_bank.sql` | `questions`, `question_options`, `question_keys`, `import_jobs` | Day 2 |
+| `0005_exams.sql` | `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_items`, `exam_item_keys`, `system_settings`, `publish_exam` | Day 2 |
+| `0006_attempts.sql` | `attempts`, `attempt_presence`, `attempt_answers`, `attempt_events`, `unlock_codes`, `essay_grades` | Day 3 |
+| `0007_rpc_student.sql` | `start_attempt`, `get_attempt_paper`, `sync_attempt`, `report_violation`, `redeem_unlock_code`, `submit_attempt` | Day 3 |
+| `0008_rpc_staff.sql` | `issue_unlock_code`, `grade_essay`, `release_results`, `reinstate_attempt`, `extend_attempt`, monitor and report functions | Day 3–4 |
+| `0009_cron.sql` | `finalize_expired_attempts` schedule | Day 3 |
+
+Every migration enables RLS and writes the policies and grants for its own tables, so no table exists
+without them even between migrations. New objects in `public` get no Data API grants by default.
 
 ## 3. Tables
 
@@ -72,8 +74,13 @@ create table public.classroom_students (
 create index on public.classroom_students (student_id);
 ```
 
-`role` is copied into the JWT as the `user_role` claim by a Supabase **custom access token hook**.
-Policies and the BFF read the claim; nothing reads `user_metadata`, which users can edit.
+As built, `profiles` also has `email` (the sign-in address, synthetic for students) and
+`must_change_password`; `subjects` lives in this migration and has `is_active`.
+
+`role` is copied into the JWT as the `user_role` claim by a Supabase **custom access token hook**, and
+the app server uses the claim only for early redirects. **Authorization reads `profiles` directly**
+(`app.user_role()`), so deactivating an account or changing a role applies to the very next
+statement, not at the next token refresh. Nothing reads `user_metadata`, which users can edit.
 
 ### 3.2 Question bank
 
@@ -327,13 +334,13 @@ action they describe, so an action cannot succeed without its log entry.
 
 Helpers (in schema `app`, `STABLE`):
 
-- `app.role()` → `auth.jwt() ->> 'user_role'`
-- `app.is_admin()`, `app.is_teacher()`
+- `app.user_role()` → role of the caller's active profile (null if missing or deactivated)
+- `app.is_admin()`, `app.is_staff()`
 - `app.is_exam_staff(exam_id)` → the caller has a row in `exam_staff`
 
 | Table | student | teacher | academic_admin |
 |---|---|---|---|
-| `profiles` | own row (read) | read students in exams they staff | all |
+| `profiles` | own row (read) | own row and all student profiles (read) | all; no delete, accounts are deactivated |
 | `classrooms`, `classroom_students` | own membership (read) | read | all |
 | `subjects` | read | read | all |
 | `questions`, `question_options` | **none** | read all, write own | all |
