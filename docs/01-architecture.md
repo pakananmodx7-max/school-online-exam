@@ -1,6 +1,9 @@
 # 01 — Architecture Plan
 
-Status: **proposed, not yet implemented**. Nothing in this document is built or tested yet.
+Status: the application described here is **built and tested locally** through Day 4 (see
+`05-five-day-checklist.md` for what is done and what is not). The hosting parts — Vercel, hosted
+Supabase, Cloudflare, Turnstile — are **not deployed**, and capacity is **unmeasured**: no k6 run has
+been made, so the 500-student figure is a design target, not a result.
 
 ## 1. Goals and constraints
 

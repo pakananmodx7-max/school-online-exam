@@ -1,8 +1,8 @@
 # 02 — Database Schema
 
 Status: sections 3.1–3.3, 3.5 and the Day 1–2 parts of sections 4–5 describe what is **built and
-tested** (`supabase/migrations/0001`–`0007`, which are the source of truth). Essay grades and result
-release are still planned for Day 4.
+tested** (`supabase/migrations/0001`–`0008`, which are the source of truth). Storage buckets
+(section 6) are still planned.
 
 Conventions: `uuid` primary keys (`gen_random_uuid()`), `timestamptz` everywhere, `text` + `CHECK`
 instead of enum types (easier to migrate), RLS enabled on every table, default deny.
@@ -41,7 +41,7 @@ auth.users ─1:1─ profiles ──< classroom_students >── classrooms
 | `0005_exams.sql` | `system_settings`, `exams`, `exam_policies`, `exam_staff`, `exam_classrooms`, `exam_questions`, `exam_versions`, `exam_items`, `exam_item_keys`, the exam and approval functions, `student_exam_list` | applied |
 | `0006_attempts.sql` | `attempts`, `attempt_answers`, `attempt_events`, `unlock_codes`; immutability triggers on frozen papers; all student runtime functions; unlock, reinstate, extend, close, cancel, staff assignment, monitor | applied |
 | `0007_cron.sql` | `pg_cron` job running `finalize_expired_attempts` every minute | applied |
-| `0008_grading.sql` | `essay_grades`, `grade_essay`, `release_results`, `get_attempt_result`, reports | Day 4 |
+| `0008_grading_results_devices.sql` | Re-entry rule in `start_attempt`; event-storage caps; `essay_grades` and grading functions; result publication and `get_my_result`; `device_checks`, `record_device_check`, `device_readiness`; `classroom_students.seat_no`; `attempts.reentry_free` | applied |
 
 Every migration enables RLS and writes the policies and grants for its own tables, so no table exists
 without them even between migrations. New objects in `public` get no Data API grants by default.
@@ -185,6 +185,16 @@ Rules, all enforced inside the functions:
   `get_attempt_paper` returns no questions.
 - **Unlock**: `max_unlocks` (0–3) successful unlocks per attempt. The violation after the last one
   suspends. Reinstatement does not reset the count, so the next violation suspends again.
+- **Re-entry** (`0008`): calling `start_attempt` on an attempt that is `in_progress` — a refresh, a
+  closed and reopened browser, or another device — is a violation decided by the server: one
+  `page_reentry` event, `violation_count + 1`, then locked or suspended exactly like a reported
+  violation. It does not depend on the page reporting anything. Exceptions: the first 5 seconds after
+  the attempt was created (a double call while starting), and the single entry after an admin
+  reinstatement (`attempts.reentry_free`), which is how the student gets back in. A dropped
+  connection never calls `start_attempt`, so it is not a violation.
+- **Event storage caps** (`0008`): `session_takeover`, `unlock_failed`, `heartbeat_gap` and `resumed`
+  are stored at most 200 times per attempt, and a non-locking violation type likewise. The cap limits
+  storage only; a consequence (lock, suspend, refusal) never depends on whether the row was stored.
 - **Immutability**: `exam_items` and `exam_item_keys` can never be updated or deleted, by anyone.
   `exam_versions` rows cannot be deleted, and cannot be updated once an attempt uses them. An exam
   with attempts cannot be withdrawn (`reopen_exam` → `EXAM_HAS_ATTEMPTS`), edited, archived or
@@ -263,13 +273,15 @@ not the caller's is `P0002` (not found).
 
 | Function | Behaviour |
 |---|---|
-| `start_attempt(exam_id, device)` | Exam must be `approved`, inside its window, and assigned to one of the student's classrooms. `INSERT … ON CONFLICT DO NOTHING`, so parallel calls create one attempt. On re-entry: rotates `session_id`, records `resumed`. |
+| `start_attempt(exam_id, device)` | Exam must be `approved`, inside its window, and assigned to one of the student's classrooms; the exam row is share-locked so a start cannot slip past `close_exam`. `INSERT … ON CONFLICT DO NOTHING`, so parallel calls create one attempt. On re-entry: applies the re-entry rule above, rotates `session_id`, records `resumed`. |
 | `get_attempt_paper(attempt_id, session_id)` | While `in_progress`: items and options in a per-attempt stable shuffled order, plus saved answers. In any other status: state only. Never reads `exam_item_keys`. |
 | `sync_attempt(attempt_id, session_id, answers)` | Autosave and heartbeat. Validates that each item is on this paper and each option belongs to its item; upserts where `client_seq` is higher; reports accepted sequence numbers (a resend is acknowledged again). Records a `heartbeat_gap` when the silence exceeded the policy, and locks if the policy says so. |
-| `report_violation(attempt_id, session_id, type, client_event_id, detail)` | Records the event once; then `locked`, or `suspended` when no unlock is left. |
+| `report_violation(attempt_id, session_id, type, client_event_id, detail)` | Records the event once; then `locked`, or `suspended` when no unlock is left. Checks the heartbeat gap first, so a report cannot erase a period of silence. |
 | `redeem_unlock_code(attempt_id, code)` | Only while `locked`. Checks the latest live code of this attempt; a wrong code counts a failed try (dead after 5). Success: code used, `unlock_count + 1`, `in_progress`, new `session_id`. |
 | `submit_attempt(attempt_id, idempotency_key)` | From `in_progress` or `locked`. Grades multiple choice into `auto_points` / `auto_score`. A repeat returns the same outcome. Returns no score. |
-| `student_exam_list()` | Schedule with the student's own attempt id and status. |
+| `student_exam_list()` | Schedule with the student's own attempt id and status, and `result_available`. |
+| `get_my_result(exam_id)` | The caller's own result. `{ available: false, why: NOT_SUBMITTED \| NOT_RELEASED, release_at }` until the exam is over and results are released; then total, `is_final`, multiple-choice and essay parts, and — only when the exam's setting is `per_item` — points per question with the teacher's comment. Never an option, a key, a model answer or a rubric. |
+| `record_device_check(exam_id, result)` | Stores one device check for the caller (last 20 kept). `exam_id` is optional; when given, the exam must be assigned to the student. |
 
 ### Staff (built)
 
@@ -284,14 +296,28 @@ not the caller's is `P0002` (not found).
 | `cancel_exam(exam_id, reason)` | admin | Emergency: exam and unfinished attempts → `cancelled`. Nothing is deleted. |
 | `exam_monitor(exam_id)` | exam staff, admin | One row per assigned student with status, last seen, counts. |
 | `staff_directory()` | staff | Names of active teachers and admins. |
+| `grading_overview(exam_id)` | owner, grader, admin | Exam info, essay items with model answer and rubric, and one row per assigned student ordered by classroom, seat number, student code, with grading state (`not_submitted`, `nothing_to_grade`, `pending`, `partial`, `done`) and scores. |
+| `grading_attempt(attempt_id)` | owner, grader, admin | One student's essay answers with current points and comments. |
+| `grade_essay(attempt_id, item_id, points, feedback, reason)` | owner, grader, admin | Attempt must be submitted and the item answered. Points 0 to the item's maximum, two decimals. Changing a score after results are visible needs a reason. Audit `grade.essay` with old and new value. |
+| `set_result_publication(exam_id, action, release_at, visibility)` | owner, admin | `release`, `hide` or `schedule`. Refused while the exam is still running (`RESULT_EXAM_STILL_OPEN`); a scheduled time must be in the future and not before the exam closes. Audit-logged. |
+| `device_readiness(exam_id)` | exam staff, admin | Latest device check of every assigned student: `ready`, `needs_fix` or `not_checked`, with browser, system, fullscreen and connection results. |
 | `finalize_expired_attempts()` | `pg_cron` only | Backstop: submits attempts past their deadline that nobody touched. |
 
 Every state-changing function writes `attempt_events` and, for staff actions, `audit_logs` in the same
 transaction.
 
-### Planned (Day 4)
+### Grading, results and device checks (built — `0008`)
 
-`grade_essay`, `release_results`, `get_attempt_result`.
+| Table | Columns | Notes |
+|---|---|---|
+| `essay_grades` | `attempt_id`, `exam_item_id`, `points numeric(6,2)`, `feedback` (≤ 2000), `graded_by`, `graded_at` | One row per graded essay answer. Staff of the exam can read; nobody writes except `grade_essay`. Students have no access. |
+| `device_checks` | `student_id`, `exam_id`, `browser`, `os`, `device_type`, `user_agent`, `screen`, `fullscreen_ok`, `visibility_ok`, `storage_ok`, `connection_ok`, `latency_ms`, `clock_skew_seconds`, `ready` (generated), `created_at` | Browser, system and device type are derived on the server from the request's User-Agent, not taken from the page. `ready` = leave-detection, storage and connection all pass and the device is not a phone. |
+
+Scores are computed, not stored twice: `app.attempt_scores(exam_id)` adds `auto_score` and the essay
+grades. An essay left blank counts 0 and needs no grading. `is_final` is true when every answered
+essay has a grade. "The exam is over" (`app.exam_over`) means closed, or past its closing time, with
+no attempt still able to continue; results are visible to students only when the exam is over **and**
+they were released or their scheduled time has passed.
 
 ## 6. Storage buckets (all private) — planned, none created yet
 

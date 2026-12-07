@@ -1,7 +1,8 @@
 # 04 — Security Model
 
-Status: controls for identity, the question bank, exam approval and the exam runtime (section 6) are
-**built and tested** locally. Still proposed: Turnstile, Cloudflare rules, CSP, and anything that
+Status: controls for identity, the question bank, exam approval, the exam runtime (section 6),
+grading and result publication are **built and tested** locally. An independent review was done on
+Day 4; its findings and their status are in section 9. Still proposed: Turnstile, Cloudflare rules, CSP, and anything that
 needs the hosted project. Each control has a test
 listed in section 8; a control is not considered in place until that test passes.
 
@@ -112,6 +113,13 @@ If the student removes the lock screen with developer tools, they see a page who
 
 ### 6.3 Server-side signals that do not depend on honest client code
 
+- **Re-entry**: loading the exam page again — refresh, closing and reopening the browser, opening it
+  on another device — goes through `start_attempt`, and the server itself counts that as one
+  violation and locks (or suspends when no unlock is left). A page modified not to report anything is
+  locked all the same. Saved answers are untouched. A network drop alone never causes this, because
+  the page stays loaded and only resends. After an Academic Admin reinstates a suspended attempt, the
+  one entry that follows is free; unlocks already used are not given back.
+
 - **Heartbeat gap**: the page calls `sync` at least every 20 seconds. If none arrives for longer than
   `heartbeat_gap_seconds` while the attempt is in progress, the next request (a `sync` or a re-entry)
   records a `heartbeat_gap` event. By default this is a flag on the
@@ -164,6 +172,20 @@ the school's exam procedure.
 | Data exposure in transit | HTTPS only, HSTS, Cloudflare SSL mode Full (strict). |
 | Privacy | Only name, student code and classroom are stored. No camera, microphone or screen capture. IP and user agent are kept for exam events. Retention period to be set by the school. |
 
+### 7.1 Scores and results
+
+- A student's score exists only in the database until release. `submit` returns no score; the result
+  endpoint returns nothing until the exam is over **and** results are released.
+- Results cannot be released, or scheduled to release, while any student can still be answering, so a
+  finished student cannot pass information derived from scores to one still sitting the exam.
+- The result contains points and the teacher's comment. It is built without reading
+  `exam_item_keys`, model answers or rubrics.
+- Only the exam's owner, its graders and the Academic Admin can grade; only the owner and the admin
+  can publish. Every grade is written by `grade_essay`, which checks the range against the frozen
+  paper and writes the old and new value to `audit_logs`. Changing a grade after release needs a
+  reason. Multiple-choice points are computed once at submission from the frozen key and no API role
+  can write them.
+
 ## 8. Security tests that gate completion
 
 | # | Test | Level |
@@ -182,6 +204,11 @@ the school's exam procedure.
 | 12 | Each role is refused on the other roles' routes | Integration — **passing** |
 | 13 | `UPDATE` / `DELETE` / `TRUNCATE` on `audit_logs` and `attempt_events` fails for every role | Data API — **passing** |
 | 14 | Built client bundle contains no service-role key | CI script — **passing** |
+| 19 | Re-entry: a refresh or second device locks without any report from the page; counted once; the grace period and the one free entry after reinstatement behave as specified; answers unchanged | Data API and Playwright — **passing** (`tests/db/day4.test.ts`, `tests/e2e/day3.spec.ts`) |
+| 20 | Flooding events (thousands of takeovers, failed codes or reports) cannot stop a violation from locking, and cannot fill storage without bound | Data API — **passing** |
+| 21 | Essay grading: only owner / grader / admin; range and item checks; unsubmitted attempts refused; a changed grade after release needs a reason; audit row written | Data API and API — **passing** |
+| 22 | Results: hidden before release and while the exam is open; release refused while open; the student's result contains no key, model answer or rubric; another student's result is unreachable | Data API, API and Playwright — **passing** (`tests/e2e/day4.spec.ts`) |
+| 23 | Device check: browser and system come from the request, claimed values are ignored; students cannot read the table; staff outside the exam are refused | Data API and API — **passing** |
 | 15 | Full lock → code → unlock → fourth violation → suspended → reinstated → submitted flow in a real browser, each step checked in the database; nothing the student's browser received contains a key or score | Playwright — **passing** (`tests/e2e/day3.spec.ts`) |
 | 16 | Approval workflow: teacher cannot approve; return needs a reason; no edits while pending or approved; reopening forces re-approval; versions are kept; bank edits do not change a frozen version; frozen content holds no key | Integration — **passing** (`tests/api/exam-approval.test.ts`) |
 | 18 | The paper is immutable once a student has started: no withdraw, edit, archive or delete; frozen items and keys cannot be changed even by the database owner; emergency cancel is admin only with a reason | Data API — **passing** |
@@ -190,3 +217,33 @@ the school's exam procedure.
 Database tests run with Vitest against the real Data API using real signed-in users of each role,
 instead of pgTAP as first planned: this exercises the same path an attacker would use, including the
 token hook.
+
+## 9. Security review (Day 4)
+
+An independent review (Fable) covered every student function, the Data API grants and RLS, answer-key
+exposure, score changes, lock bypass, sessions and answer submission, and attacks by modifying the
+page. Confirmed sound: grants and RLS on every table, key non-exposure in every student response,
+score integrity, lock enforcement on writes and paper reads, unlock-code handling, staff route
+checks, CSRF and cookie settings.
+
+No Critical finding. One High finding, fixed.
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | High | A cap on stored events (added during Day 4) let a student who flooded events make later violations stop locking | **Fixed** before release of the change: caps are per type and affect storage only; test 20 |
+| 2 | Medium | Results could be released or scheduled while the exam was still open | **Fixed**: `RESULT_EXAM_STILL_OPEN`; test 22 |
+| 3 | Low | A start racing with `close_exam` could create an attempt in a closed exam | **Fixed**: share lock on the exam row; tested |
+| 4 | Low | A `fullscreen_exit` report on an exam that does not require fullscreen refreshed "last seen" and hid a heartbeat gap | **Fixed**; tested |
+| 12 | Low | Word import decompression limit was generous | **Reduced** to 8 MB |
+| 5 | Medium | Login throttle: someone who knows a student code can lock that student out by failing logins; the check and the record are not one atomic step; code and email are counted separately; old rows are not pruned | **Open** — Day 5, with Turnstile and Cloudflare rate rules |
+| 6 | Low–Medium | Rules enforced only in the app's API (forced password change, current password required to change it) could be bypassed by calling Supabase Auth directly with the publishable key. Exam data is not affected | **Open** — depends on hosted Auth settings; verify on staging |
+| 7 | Low | `submit_attempt` and `redeem_unlock_code` are bound to the signed-in student, not to the current page session | **Open** — accepted for now: both need the student's own login, and the code still comes from a teacher |
+| 8 | Low | Client IP is taken from the first `X-Forwarded-For` hop; login audit rows have no IP | **Open** — fix when Cloudflare is in front (use its header) |
+| 9 | Low | The current-password check is not throttled; sessions may survive an admin password reset | **Open** — verify on hosted Auth |
+| 10 | Info | A suspended attempt is not finalized automatically; its result stays "not submitted" until the admin acts. A student removed from a classroom mid-exam keeps working | **Open** — operational note for the runbook |
+| 11 | Info | A question's owner can edit it while it sits in another teacher's draft exam (approved papers are frozen and unaffected) | **Open** |
+| 13 | Info | The session id travels in a GET query string (not a credential by itself; the login cookie is still required) | **Open** |
+
+Inherent limits, unchanged: tab switches are reported by the page, so a modified page can hide them
+(re-entry and heartbeat checks do not depend on it); the questions a student has already loaded stay
+in the browser's memory while locked; heartbeat gaps flag by default instead of locking.

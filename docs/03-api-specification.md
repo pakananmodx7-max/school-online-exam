@@ -51,8 +51,10 @@ There is no self-registration. Accounts are created by the admin roster import.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/api/student/exams` | Schedule: `{ server_now, items: [{ id, title, subject_name, opens_at, closes_at, duration_minutes, item_count, exam_status, attempt_id, attempt_status }] }`. |
-| POST | `/api/student/exams/{examId}/attempt` | Start or come back. Body `{ device? }`. Returns the state plus `session_id` and `resumed`. Coming back replaces the previous session. |
+| GET | `/api/student/exams` | Schedule: `{ server_now, items: [{ id, title, subject_name, opens_at, closes_at, duration_minutes, item_count, exam_status, attempt_id, attempt_status, result_available }] }`. |
+| POST | `/api/student/exams/{examId}/attempt` | Start or come back. Body `{ device? }`. Returns the state plus `session_id` and `resumed`. Coming back replaces the previous session **and counts as leaving the exam page**: an attempt that was in progress comes back `locked` (or `suspended` when no unlock is left). |
+| GET | `/api/student/exams/{examId}/result` | The student's own result, `no-store`. `{ available: false, why, release_at }` before release; afterwards `{ available: true, score, total_points, is_final, auto_score, essay_score, essay_pending, items? }`. `items` only when the exam shows per-question scores. Never keys. `404` when the student has no attempt. |
+| POST | `/api/student/device-checks` | Body `{ exam_id?, fullscreen_ok, visibility_ok, storage_ok, connection_ok, latency_ms?, clock_skew_seconds?, screen?, touch_points? }`. The server reads browser and system from the User-Agent header; anything the body claims about them is ignored. `201` with `{ ready, browser, os, device_type }`. |
 | GET | `/api/student/attempts/{id}?session_id=` | State, and while `in_progress` the paper (`items`) and saved `answers`. No key data ever. |
 | POST | `/api/student/attempts/{id}/sync` | Autosave + heartbeat. Body `{ session_id, answers: [{ item_id, option_id?, text?, seq }] }`. Returns `accepted: [{ item_id, seq }]`. |
 | POST | `/api/student/attempts/{id}/violations` | Body `{ session_id, type, client_event_id }`, `type` = `tab_hidden` / `window_blur` / `fullscreen_exit`. |
@@ -148,20 +150,28 @@ Not built: spreadsheet question import, images on questions.
 | GET | `/api/teacher/attempts/{id}/events` | T*, A | Event history of one attempt. |
 | POST | `/api/teacher/attempts/{id}/unlock-code` | owner / proctor, or A (A only when the policy says so) | Issue a one-time code. `201`. |
 
-### Planned (Day 4)
+### Built (Day 4) — grading, results, readiness
 
 | Method | Path | Role | Purpose |
 |---|---|---|---|
-| GET | `/api/teacher/exams/{id}/grading` | grader, A | Essay answers ordered by classroom, then student; names shown; progress counts. |
-| PUT | `/api/teacher/grading/{attemptId}/{itemId}` | grader, A | Body `{ points, feedback }`; can be saved and continued later. |
-| POST | `/api/teacher/exams/{id}/release` | owner, A | Release results to students. |
-| GET | `/api/teacher/exams/{id}/report` | T*, A | Score table, statistics, item analysis. |
-| GET | `/api/teacher/exams/{id}/export?format=csv\|xlsx&kind=scores\|answers\|violations` | T*, A | File download; audit-logged. |
+| GET | `/api/teacher/exams/{id}/grading` | owner, grader, A | Students ordered by classroom, seat number, code; names shown; grading state and scores per student; essay questions with model answer and rubric. |
+| GET | `/api/teacher/attempts/{id}/grading` | owner, grader, A | One student's essay answers with saved points and comments. |
+| PUT | `/api/teacher/attempts/{id}/grades/{itemId}` | owner, grader, A | Body `{ points, feedback?, reason? }`. Saved per question, so grading can stop and continue later. `400` `GRADE_POINTS_INVALID` outside 0..max; `409` `ATTEMPT_NOT_SUBMITTED`; `400` `REASON_REQUIRED` when changing a score after results are visible. Returns the attempt's new totals. |
+| POST | `/api/teacher/exams/{id}/results` | owner, A | Body `{ action: "release" \| "hide" \| "schedule", release_at?, visibility? }`. `409` `RESULT_EXAM_STILL_OPEN` while the exam is running. |
+| GET | `/api/teacher/exams/{id}/readiness` | T*, A | Counts (assigned, ready, needs fix, not checked) and the latest device check of each assigned student. |
 
-Result publication (settings stored on Day 2, screens on Day 4): `result_visibility` is `total`
-(total score only) or `per_item` (score per question, never the correct answers);
-`results_release_at` hides results until that time, or until staff release them when empty; while any
-essay is ungraded the result is labelled as not final.
+Result publication: `result_visibility` is `total` (total score only) or `per_item` (score per
+question and the teacher's comment, never the correct answers). Students see nothing until the exam is
+over and the results are released or the scheduled time has passed. The multiple-choice score is
+available as soon as the attempt is submitted; while an answered essay is ungraded the total is
+labelled provisional (`is_final: false`), and final once every answered essay has a grade.
+
+### Not built
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/teacher/exams/{id}/report` | Score table, statistics, item analysis. |
+| GET | `/api/teacher/exams/{id}/export` | CSV / XLSX download. |
 
 ### POST `/api/teacher/attempts/{id}/unlock-code`
 

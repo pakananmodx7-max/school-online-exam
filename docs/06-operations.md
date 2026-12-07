@@ -29,7 +29,7 @@ npm run dev
 | `npm run typecheck`, `npm run lint` | Types; the service-role client is imported only by API routes and `lib/` |
 | `npm run build` then `npm run check:bundle` | Nothing sent to browsers contains the service-role key (security test 14) |
 | `npm test` | Database RLS tests and API tests against local Supabase and a production build |
-| `npm run test:e2e` | Browser flow with Playwright |
+| `npm run test:e2e` | Browser flows with Playwright: exam security (Day 3), device check, grading and results (Day 4), every page at 360 / 768 / 1280 px |
 
 `npm test` and `npm run test:e2e` need `npm run build` and a running local Supabase.
 

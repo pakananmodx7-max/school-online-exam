@@ -95,9 +95,9 @@ lines; the "enter exam" button does not exist yet, the student sees the schedule
 - [x] Resume after refresh or closing the browser; a second device takes the session over **[S]**
 - [x] Exam control for teachers and the Academic Admin: counts, student list, unlock codes, event history, staff, close, reinstate, add time, emergency cancel **[S]**
 - [x] Playwright: full lock / unlock / suspend / reinstate flow (test 15), offline and refresh, timeout, admin actions; new pages at 360 / 768 / 1280 px **[S]**
-- [ ] Device check result stored per student — the check runs and its result is recorded in the attempt's `started` event; there is no separate per-student record or admin view
+- [x] Device check result stored per student — done on Day 4
 - [ ] k6 script and seed data; smoke run at 50 VUs on staging — **not started: there is no staging project yet**
-- [ ] Review of every student RPC function **[F]** — not done as a separate pass
+- [x] Review of every student RPC function **[F]** — done on Day 4
 
 **Gate:** tests 1–11, 13, 15 and 18 pass, and a student completes an MCQ exam end to end in the
 browser test. 288 integration tests and 21 browser tests pass locally. The k6 part of the gate is
@@ -108,28 +108,48 @@ Behaviour worth knowing:
 
 - Refreshing or closing the exam page counts as leaving it. The answers are kept and the student
   gets back in, but the attempt comes back locked and needs a code. A dropped connection alone does
-  not lock.
+  not lock. (Since Day 4 the server decides this itself; see Day 4.)
 - Reinstating a suspended attempt does not give back unlocks; the next violation suspends again.
 - An exam opens and closes by its schedule. Staff can close early or (admin) cancel; there is no
   manual "open now" or re-open.
 - Essay questions can be answered and are saved, but grading them is Day 4.
 
-## Day 4 — Essay grading, results, reports
+## Day 4 — Essay grading, results, device checks, security review — done, except load testing, reports and export
 
-- [ ] `grade_essay`, `release_results`, `get_attempt_result` + tests **[O]**
-- [ ] Essay grading dashboard: by classroom then student list, names shown, rubric and per-item scores, save and continue later, progress **[S]**
-- [ ] Student result page: per the exam's settings (total / per question, never the answers), hidden until release, labelled not final while essays are ungraded **[S]**
-- [ ] k6 script, seed data and the 50 VU smoke run carried over from Day 3 **[O]**
-- [ ] Review of every student RPC function, carried over from Day 3 **[F]**
-- [ ] Reports: score table, statistics, item analysis **[S]**
-- [ ] Export CSV/XLSX with formula-injection escaping + test **[O]**
-- [ ] Audit log viewer and export **[S]**
-- [ ] k6 at 100 and 300 VUs; record results; fix what they show **[O]**
+Done (each with passing tests):
 
-**Gate:** mixed MCQ + essay exam runs from scheduling to released results and export; k6 at 300 VUs meets thresholds.
+- [x] Migration `0008` **[O]**
+- [x] Refresh policy confirmed by the school, enforced in PostgreSQL: refresh, reopening the browser or another device = one violation and a lock; a network drop alone is not; answers kept; reinstatement gives one free entry and no unlocks back (tests 19) **[O]**
+- [x] Students are told before starting that refreshing locks the exam **[S]**
+- [x] `grading_overview`, `grading_attempt`, `grade_essay` + tests 21 **[O]**
+- [x] Essay grading screen: ordered by classroom and seat number, names shown, score per question, rubric and model answer, teacher comment, saved per question so grading can continue later, status per student and progress counts **[S]**
+- [x] `set_result_publication`, `get_my_result` + tests 22: multiple-choice score automatic, essay score added when grading is complete, total and per-question views, scheduled release, provisional vs final, never the answer key **[O]**
+- [x] Publication card for the owner / admin; student result page and schedule link **[S]**
+- [x] `device_checks`: one record per student per check with browser, system, fullscreen and connection results; readiness view for exam staff; no mock data (test 23) **[O][S]**
+- [x] Security review of every student function, Data API and RLS, key exposure, score changes, lock bypass, sessions, modified-page attacks **[F]** — no Critical; one High, fixed. Report: `04-security-model.md` section 9
+- [x] Playwright: device check → readiness view → exam with an essay → release refused while open → provisional result → grading → final result → hide; new pages at 360 / 768 / 1280 px **[S]**
+
+Verified locally on the final commit: typecheck, lint, build, bundle scan, 325 integration tests,
+22 browser tests.
+
+Not done:
+
+- [ ] k6 script, seed data and any load run — **there is still no staging project**. No capacity claim can be made.
+- [ ] Reports: score table per classroom, statistics, item analysis
+- [ ] Export CSV/XLSX with formula-injection escaping
+- [ ] Audit log viewer and export
+- [ ] Seat numbers: the column exists and ordering uses it, but there is no screen or import column to fill it yet, so lists currently fall back to student code within a classroom
+- [ ] "Essays waiting for grading" on the teacher dashboard
+- [ ] Clearing a saved essay score back to "ungraded" (a score can be changed, not removed)
+- [ ] Open review findings 5–11 and 13 (none Critical or High)
+
+**Gate:** a mixed MCQ + essay exam runs from scheduling to released results in the browser test — met.
+The export and k6 parts of the gate are **not met**.
 
 ## Day 5 — Load, hardening, audit, release
 
+- [ ] Carried over: k6 script and seed data, runs at 50 / 100 / 300 VUs; reports; CSV export; audit log viewer; seat numbers **[O][S]**
+- [ ] Carried over from the review: atomic login throttle with pruning and Turnstile (finding 5); hosted Auth settings checked against findings 6 and 9; client IP from the Cloudflare header (finding 8) **[O]**
 - [ ] k6 at 500 and 600 VUs, 30-minute soak at 500 **[O]**
 - [ ] Tune from evidence: indexes, pool sizes, compute size, client intervals **[O]**
 - [ ] After each run, verify every answer k6 sent is in the database (no lost writes) **[O]**

@@ -87,15 +87,17 @@ planned for in the checklist. Menu entries appear only when their page exists.
 |---|---|
 | Dashboard (counts available today) | built |
 | Dashboard: my exams by status, exams needing action, upcoming approved exams | built |
-| Dashboard addition: essays waiting for grading | Day 4 |
+| Dashboard addition: essays waiting for grading | not built |
 | My exams (status filter, search, return reason shown) | built |
 | Question bank (search, filters, editor, archive / restore) | built |
 | Create exam, step by step: 1 details → 2 questions → 3 check answer key → 4 classrooms and time → 5 review and submit for approval; version history; withdraw to edit | built |
 | Add questions by pasting text or uploading a Word file; questions and choices are split automatically and shown for correction; pictures, equations and unplaced lines are reported | built |
 | Answer-key check: every question listed with its marked answer; the teacher confirms before submitting; a question without a key cannot be saved at all | built |
 | Exam control page: students with status badges, last seen and time left, event history, issue unlock code, assign proctors and graders, close the exam | built |
-| Essay grading ordered by classroom, then student list | Day 4 |
-| Results: view per classroom, download | Day 4 |
+| Essay grading (`/teacher/exams/{id}/grading`): progress tiles, student list ordered by classroom and seat number with a status badge (ยังไม่ส่ง grey · รอตรวจ orange · ตรวจบางส่วน orange · ตรวจครบ green), per-student panel with the answer, model answer and rubric, score field with 0 / half / full shortcuts, comment, "save and grade the next student" | built |
+| Result publication card on the grading page: what students see (total / per question), release now, schedule, hide; each behind a confirmation | built |
+| Device readiness (`/teacher/exams/{id}/readiness`): tiles (all / ready / needs fix / not checked), search and classroom filter, browser, system, fullscreen and connection per student | built |
+| Results per classroom with download | not built |
 
 ### Student
 
@@ -106,7 +108,8 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Readiness check before the exam: fullscreen, leave-detection, storage, connection, server clock; plain pass / fix-this results; the three rules | built |
 | Exam page (see section 5), with lock, suspended, finished, cancelled and "opened on another device" screens | built |
 | Submit confirmation: unanswered and flagged question numbers, confirm button | built |
-| Results, shown only after release and only what the exam's settings allow | Day 4 |
+| Device check (`/student/device-check`), usable any time before the exam; the result is saved for the teacher's readiness view | built |
+| Result (`/student/exams/{id}/result`): large total, badge คะแนนสุดท้าย (green) or คะแนนชั่วคราว (orange) with the reason in words, multiple-choice and essay parts, per-question table with the teacher's comment when the exam allows it; "ยังไม่ประกาศผล" before release; never the answers | built |
 
 ## 5. Exam page
 
@@ -142,15 +145,15 @@ planned for in the checklist. Menu entries appear only when their page exists.
 
 | Situation | What the student sees |
 |---|---|
-| Before starting | The rules in three short lines: stay on this page, stay in fullscreen, a teacher's code is needed after leaving |
+| Before starting | The rules in four short lines: stay on this page, stay in fullscreen, a teacher's code is needed after leaving, and do not refresh or close the page — it locks the exam at once (answers are kept). A note says that if the internet drops, wait instead of refreshing |
 | Left the exam page | Full-screen lock panel: "ข้อสอบถูกล็อก เพราะมีการออกจากหน้าสอบ" · "คำตอบที่บันทึกไว้ยังอยู่ครบ" · "เวลาสอบยังเดินอยู่" with the timer still visible · "ปลดล็อกแล้ว X จาก 3 ครั้ง" · one large code field and one button · "ยกมือแจ้งครูคุมสอบเพื่อขอรหัส" |
 | Wrong code | Message under the field with tries left; the field keeps focus |
 | After the 2nd unlock | Orange notice: "เหลือการปลดล็อกอีก 1 ครั้ง" |
 | After the 3rd unlock | Red notice that stays in the top bar: "ปลดล็อกครบ 3 ครั้งแล้ว หากออกจากหน้าสอบอีก การสอบจะถูกระงับ" |
 | Suspended | Red panel: "การสอบถูกระงับ" · "คำตอบที่บันทึกไว้ยังอยู่ครบ" · "กรุณาติดต่อครูคุมสอบ" — no code field |
 | Connection lost | Orange save status, not a lock: answers are kept on the device and sent on reconnect |
-| Page refreshed or browser closed | Treated as leaving the page: the student returns to the lock panel with all answers kept |
-| Opened on another device | "การสอบนี้ถูกเปิดในอุปกรณ์อื่น" — this device stops; the other one continues |
+| Page refreshed or browser closed | Treated as leaving the page, by the server: the student returns to the lock panel with all answers kept, and it counts as one violation |
+| Opened on another device | The new device shows the lock panel (entering again is leaving the page); the old one shows "การสอบนี้ถูกเปิดในอุปกรณ์อื่น" and stops |
 | Exam cancelled by the school | Neutral panel saying the exam was cancelled and answers are kept |
 
 The wording describes what happened ("มีการออกจากหน้าสอบ"), never an accusation. Events are evidence
