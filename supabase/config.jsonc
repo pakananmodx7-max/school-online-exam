@@ -1,0 +1,66 @@
+{
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  // Local development and CI configuration. Hosted projects are configured in the
+  // Supabase dashboard; docs/06-operations.md lists the settings that must match.
+  "project_id": "school-online-exam",
+
+  "api": {
+    "enabled": true,
+    "port": 54321,
+    // Only `public` is exposed. The `app` schema (helpers, private tables) is not.
+    "schemas": ["public"],
+    "extra_search_path": ["public", "extensions"],
+    "max_rows": 1000,
+    // New tables and functions get NO Data API grants unless a migration grants them.
+    "auto_expose_new_tables": false
+  },
+
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    "migrations": { "enabled": true },
+    "seed": { "enabled": false }
+  },
+
+  "auth": {
+    "enabled": true,
+    "site_url": "http://127.0.0.1:3000",
+    "jwt_expiry": 3600,
+    "enable_refresh_token_rotation": true,
+    "refresh_token_reuse_interval": 10,
+    // Accounts are created only by an Academic Admin through the service role.
+    "enable_signup": false,
+    "enable_anonymous_sign_ins": false,
+    "minimum_password_length": 8,
+
+    "rate_limit": {
+      // The whole school signs in through the app server, i.e. from a handful of IPs.
+      // Per-identifier limits are enforced in the database (app.login_attempts).
+      "sign_in_sign_ups": 10000,
+      "token_refresh": 10000
+    },
+
+    // Turnstile is enabled on hosted projects only (dashboard: Auth > Attack Protection).
+
+    "email": {
+      "enabled": true,
+      "enable_confirmations": false,
+      "double_confirm_changes": false
+    },
+
+    "hook": {
+      "custom_access_token": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/custom_access_token_hook"
+      }
+    }
+  },
+
+  "realtime": { "enabled": false },
+  "studio": { "enabled": false },
+  "local_smtp": { "enabled": false },
+  "storage": { "enabled": false },
+  "edge_runtime": { "enabled": false },
+  "analytics": { "enabled": false }
+}
