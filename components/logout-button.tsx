@@ -24,7 +24,7 @@ export function LogoutButton({ variant = "compact" }: { variant?: keyof typeof s
       className={`${styles[variant]} disabled:opacity-60`}
     >
       <Icon name="logout" className="size-5 text-slate-500" />
-      ออกจากระบบ
+      <span className="whitespace-nowrap">ออกจากระบบ</span>
     </button>
   );
 }

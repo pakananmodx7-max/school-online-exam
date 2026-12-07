@@ -36,6 +36,7 @@ a real roster file to check the import against.
 - [x] Admin: users, classrooms, subjects; Excel roster import (dry run + batched commit); password reset **[S]**
 - [x] Append-only audit log (test 13); login throttling per sign-in name **[O]**
 - [x] Review of RLS and the token hook **[F]**
+- [x] UI design system, sidebar shell, redesigned screens, responsive test at 360 / 768 / 1280 px (docs/07) **[S]**
 
 **Gate met:** 103 integration tests and the browser flow pass locally; build is green; tests 12, 13, 14 pass.
 

@@ -92,3 +92,45 @@ h3 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * Tables on phones: each row becomes a card and each cell shows its column
+ * name (data-label) on the left, so nothing is hidden off-screen.
+ */
+@media (max-width: 767px) {
+  table.table-stack {
+    min-width: 0 !important;
+  }
+  table.table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table.table-stack,
+  table.table-stack tbody,
+  table.table-stack tr,
+  table.table-stack td {
+    display: block;
+    width: 100%;
+  }
+  table.table-stack tr {
+    padding: 0.5rem 0;
+  }
+  table.table-stack td[data-label] {
+    display: grid;
+    grid-template-columns: 7rem minmax(0, 1fr);
+    column-gap: 0.75rem;
+    align-items: start;
+    padding-top: 0.375rem;
+    padding-bottom: 0.375rem;
+  }
+  table.table-stack td[data-label]::before {
+    content: attr(data-label);
+    color: var(--color-ink-muted);
+    font-size: 0.8125rem;
+    line-height: 1.6;
+  }
+}

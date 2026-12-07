@@ -30,7 +30,9 @@ export const hintCls = "mt-1 text-sm text-ink-muted";
 export const cardCls = "rounded-xl border border-line bg-surface p-4 shadow-xs sm:p-5";
 
 export const tableWrap = "overflow-x-auto rounded-xl border border-line bg-surface";
-export const tableCls = "w-full text-left";
+// `table-stack` turns each row into a labelled card below 768px (see globals.css);
+// cells need a data-label with their column name.
+export const tableCls = "table-stack w-full text-left";
 export const theadCls = "border-b border-line bg-slate-50";
 export const thCls = "whitespace-nowrap px-4 py-3 text-sm font-semibold text-ink-muted";
 export const tdCls = "px-4 py-3 align-middle text-sm";

@@ -2,32 +2,27 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "@/lib/client/api";
-import { ConfirmDialog } from "./confirm-dialog";
-import {
-  btnPrimary,
-  btnSecondary,
-  btnSmall,
-  btnSmallDanger,
-  cardCls,
-  errorCls,
-  inputCls,
-  labelCls,
-  noticeCls,
-  tableWrap,
-  tdCls,
-  thCls,
-} from "./ui";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TextField } from "@/components/ui/field";
+import { Card, PageHeader } from "@/components/ui/layout";
+import { Alert, EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { tableCls, tableWrap, tbodyCls, tdCls, thCls, theadCls } from "@/components/ui/styles";
+import { useToast } from "@/components/ui/toast";
 
 type Subject = { id: string; code: string; name: string; is_active: boolean };
 type Loaded = { key: number; items?: Subject[]; error?: string };
 
 export function SubjectsManager() {
+  const toast = useToast();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [error, setError] = useState("");
   const [editing, setEditing] = useState<Subject | null>(null);
   const [deleting, setDeleting] = useState<Subject | null>(null);
 
@@ -44,18 +39,21 @@ export function SubjectsManager() {
   }, [reload]);
 
   const loading = loaded?.key !== reload;
+  const items = loaded?.items;
+  const needle = search.trim().toLowerCase();
+  const visible = items?.filter((s) => !needle || s.code.toLowerCase().includes(needle) || s.name.toLowerCase().includes(needle));
 
   async function run(fn: () => ReturnType<typeof api>, okText: string) {
     if (busy) return false;
     setBusy(true);
-    setMessage(null);
+    setError("");
     const r = await fn();
     setBusy(false);
     if (!r.ok) {
-      setMessage({ kind: "error", text: errorText(r.error) });
+      setError(errorText(r.error));
       return false;
     }
-    setMessage({ kind: "ok", text: okText });
+    toast.success(okText);
     setReload((n) => n + 1);
     return true;
   }
@@ -69,98 +67,39 @@ export function SubjectsManager() {
   }
 
   return (
-    <div>
-      <h1 className="text-2xl font-semibold">รายวิชา</h1>
+    <div className="space-y-4">
+      <PageHeader title="รายวิชา" description="เพิ่มและจัดการรายวิชาที่ใช้ในการสร้างข้อสอบ" />
 
-      <form onSubmit={create} className={`${cardCls} mt-4 grid gap-3 sm:grid-cols-3`} aria-label="เพิ่มรายวิชา">
-        <div>
-          <label htmlFor="s-code" className={labelCls}>รหัสวิชา</label>
-          <input
+      <Card title="เพิ่มรายวิชาใหม่">
+        <form onSubmit={create} className="grid gap-3 sm:grid-cols-3" aria-label="เพิ่มรายวิชา">
+          <TextField
             id="s-code"
+            label="รหัสวิชา"
             required
             maxLength={20}
             pattern="[A-Za-z0-9_\-]{1,20}"
             title="ตัวอักษร ตัวเลข - หรือ _ ไม่เกิน 20 ตัว"
+            hint="ตัวอักษร ตัวเลข - หรือ _ ไม่เกิน 20 ตัว"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            className={inputCls}
           />
-        </div>
-        <div>
-          <label htmlFor="s-name" className={labelCls}>ชื่อวิชา</label>
-          <input id="s-name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-        </div>
-        <div className="flex items-end">
-          <button type="submit" className={btnPrimary} disabled={busy}>
-            เพิ่มรายวิชา
-          </button>
-        </div>
-      </form>
+          <TextField
+            id="s-name"
+            label="ชื่อวิชา"
+            required
+            maxLength={200}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <div className="sm:pt-6">
+            <Button type="submit" icon="plus" busy={busy}>
+              เพิ่มรายวิชา
+            </Button>
+          </div>
+        </form>
+      </Card>
 
-      {message ? (
-        <p role={message.kind === "error" ? "alert" : "status"} className={`mt-4 ${message.kind === "error" ? errorCls : noticeCls}`}>
-          {message.text}
-        </p>
-      ) : null}
-
-      {loading ? <p className="mt-4 text-sm text-slate-600" role="status">กำลังโหลด…</p> : null}
-      {!loading && loaded?.error ? (
-        <p role="alert" className={`mt-4 ${errorCls}`}>
-          {loaded.error}{" "}
-          <button type="button" className="underline" onClick={() => setReload((n) => n + 1)}>
-            ลองใหม่
-          </button>
-        </p>
-      ) : null}
-      {!loading && loaded?.items?.length === 0 ? <p className="mt-4 text-sm text-slate-600">ยังไม่มีรายวิชา</p> : null}
-
-      {loaded?.items && loaded.items.length > 0 ? (
-        <div className={tableWrap}>
-          <table className="w-full min-w-[40rem]">
-            <caption className="sr-only">รายวิชา</caption>
-            <thead className="border-b border-slate-200 bg-slate-50">
-              <tr>
-                <th scope="col" className={thCls}>รหัสวิชา</th>
-                <th scope="col" className={thCls}>ชื่อวิชา</th>
-                <th scope="col" className={thCls}>สถานะ</th>
-                <th scope="col" className={thCls}>จัดการ</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loaded.items.map((s) => (
-                <tr key={s.id}>
-                  <td className={tdCls}>{s.code}</td>
-                  <td className={tdCls}>{s.name}</td>
-                  <td className={tdCls}>{s.is_active ? "ใช้งาน" : "ปิดใช้งาน"}</td>
-                  <td className={tdCls}>
-                    <div className="flex flex-wrap gap-1">
-                      <button type="button" className={btnSmall} disabled={busy} onClick={() => setEditing(s)}>
-                        แก้ไข
-                      </button>
-                      <button
-                        type="button"
-                        className={btnSmall}
-                        disabled={busy}
-                        onClick={() =>
-                          run(
-                            () => api(`/api/admin/subjects/${s.id}`, { method: "PATCH", body: { code: s.code, name: s.name, is_active: !s.is_active } }),
-                            s.is_active ? "ปิดใช้งานรายวิชาแล้ว" : "เปิดใช้งานรายวิชาแล้ว",
-                          )
-                        }
-                      >
-                        {s.is_active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
-                      </button>
-                      <button type="button" className={btnSmallDanger} disabled={busy} onClick={() => setDeleting(s)}>
-                        ลบ
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
 
       {editing ? (
         <EditForm
@@ -176,10 +115,94 @@ export function SubjectsManager() {
         />
       ) : null}
 
+      {items && items.length > 0 ? (
+        <TextField
+          id="subject-search"
+          label="ค้นหารายวิชา (รหัสหรือชื่อวิชา)"
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="sm:max-w-sm"
+        />
+      ) : null}
+
+      {loading && !items ? <LoadingState /> : null}
+      {!loading && loaded?.error ? <ErrorState message={loaded.error} onRetry={() => setReload((n) => n + 1)} /> : null}
+      {!loading && items?.length === 0 ? (
+        <EmptyState
+          icon="book"
+          title="ยังไม่มีรายวิชา"
+          description="เพิ่มรายวิชาแรกได้จากแบบฟอร์มด้านบน เช่น รหัส MATH101 ชื่อวิชา คณิตศาสตร์"
+        />
+      ) : null}
+      {visible && items && items.length > 0 && visible.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title="ไม่พบรายวิชาที่ค้นหา"
+          description="ลองค้นหาด้วยรหัสหรือชื่อวิชาอื่น"
+          action={
+            <Button variant="secondary" onClick={() => setSearch("")}>
+              ล้างการค้นหา
+            </Button>
+          }
+        />
+      ) : null}
+
+      {visible && visible.length > 0 ? (
+        <div className={`${tableWrap} ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+          <table className={`${tableCls} min-w-[40rem]`}>
+            <caption className="sr-only">รายวิชา</caption>
+            <thead className={theadCls}>
+              <tr>
+                <th scope="col" className={thCls}>รหัสวิชา</th>
+                <th scope="col" className={thCls}>ชื่อวิชา</th>
+                <th scope="col" className={thCls}>สถานะ</th>
+                <th scope="col" className={thCls}>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody className={tbodyCls}>
+              {visible.map((s) => (
+                <tr key={s.id}>
+                  <td data-label="รหัสวิชา" className={tdCls}>{s.code}</td>
+                  <td data-label="ชื่อวิชา" className={tdCls}>{s.name}</td>
+                  <td data-label="สถานะ" className={tdCls}>
+                    <Badge tone={s.is_active ? "success" : "neutral"}>{s.is_active ? "ใช้งาน" : "ปิดใช้งาน"}</Badge>
+                  </td>
+                  <td data-label="จัดการ" className={tdCls}>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="secondary" size="sm" disabled={busy} onClick={() => setEditing(s)}>
+                        แก้ไข
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() =>
+                          run(
+                            () => api(`/api/admin/subjects/${s.id}`, { method: "PATCH", body: { code: s.code, name: s.name, is_active: !s.is_active } }),
+                            s.is_active ? "ปิดใช้งานรายวิชาแล้ว" : "เปิดใช้งานรายวิชาแล้ว",
+                          )
+                        }
+                      >
+                        {s.is_active ? "ปิดใช้งาน" : "เปิดใช้งาน"}
+                      </Button>
+                      <Button variant="dangerOutline" size="sm" disabled={busy} onClick={() => setDeleting(s)}>
+                        ลบ
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
       <ConfirmDialog
         open={deleting !== null}
+        tone="danger"
         title="ลบรายวิชา"
-        message={`ต้องการลบรายวิชา ${deleting?.code ?? ""} ${deleting?.name ?? ""} หรือไม่ (หากมีการใช้งานอยู่จะลบไม่ได้)`}
+        message={`ต้องการลบรายวิชา ${deleting?.code ?? ""} ${deleting?.name ?? ""} หรือไม่ หากรายวิชานี้ถูกใช้งานอยู่จะลบไม่ได้ และการลบไม่สามารถย้อนกลับได้`}
         confirmLabel="ลบ"
         busy={busy}
         onConfirm={async () => {
@@ -209,36 +232,45 @@ function EditForm({
   const [name, setName] = useState(subject.name);
   const [active, setActive] = useState(subject.is_active);
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSave({ code: code.trim(), name: name.trim(), is_active: active });
-      }}
-      className={`${cardCls} mt-4 grid gap-3 sm:grid-cols-3`}
-      aria-label="แก้ไขรายวิชา"
-    >
-      <div>
-        <label htmlFor="se-code" className={labelCls}>รหัสวิชา</label>
-        <input id="se-code" required maxLength={20} pattern="[A-Za-z0-9_\-]{1,20}" value={code} onChange={(e) => setCode(e.target.value)} className={inputCls} />
-      </div>
-      <div>
-        <label htmlFor="se-name" className={labelCls}>ชื่อวิชา</label>
-        <input id="se-name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-      </div>
-      <div className="flex items-end">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-          ใช้งาน
-        </label>
-      </div>
-      <div className="flex gap-2 sm:col-span-3">
-        <button type="submit" className={btnPrimary} disabled={busy}>
-          บันทึก
-        </button>
-        <button type="button" className={btnSecondary} onClick={onCancel} disabled={busy}>
-          ยกเลิก
-        </button>
-      </div>
-    </form>
+    <Card title={`แก้ไขรายวิชา ${subject.code}`}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({ code: code.trim(), name: name.trim(), is_active: active });
+        }}
+        className="grid gap-3 sm:grid-cols-3"
+        aria-label="แก้ไขรายวิชา"
+      >
+        <TextField
+          id="se-code"
+          label="รหัสวิชา"
+          required
+          maxLength={20}
+          pattern="[A-Za-z0-9_\-]{1,20}"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+        <TextField id="se-name" label="ชื่อวิชา" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} />
+        <div className="flex items-center sm:pt-6">
+          <label className="flex min-h-11 items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={active}
+              onChange={(e) => setActive(e.target.checked)}
+              className="size-5 accent-brand-700"
+            />
+            ใช้งาน
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2 sm:col-span-3">
+          <Button type="submit" busy={busy}>
+            บันทึก
+          </Button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>
+            ยกเลิก
+          </Button>
+        </div>
+      </form>
+    </Card>
   );
 }

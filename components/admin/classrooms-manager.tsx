@@ -2,21 +2,14 @@
 
 import { Fragment, useEffect, useState, type FormEvent } from "react";
 import { api, errorText } from "@/lib/client/api";
-import { ConfirmDialog } from "./confirm-dialog";
-import {
-  btnPrimary,
-  btnSecondary,
-  btnSmall,
-  btnSmallDanger,
-  cardCls,
-  errorCls,
-  inputCls,
-  labelCls,
-  noticeCls,
-  tableWrap,
-  tdCls,
-  thCls,
-} from "./ui";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { TextField } from "@/components/ui/field";
+import { Card, PageHeader } from "@/components/ui/layout";
+import { Alert, EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { tableCls, tableWrap, tbodyCls, tdCls, thCls, theadCls } from "@/components/ui/styles";
+import { useToast } from "@/components/ui/toast";
 
 type Classroom = { id: string; name: string; grade_level: string; academic_year: number; student_count: number };
 type Loaded = { key: number; items?: Classroom[]; error?: string };
@@ -25,10 +18,12 @@ type Body = { name: string; grade_level: string; academic_year: number };
 const currentYear = () => new Date().getFullYear() + 543;
 
 export function ClassroomsManager() {
+  const toast = useToast();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ kind: "error" | "ok"; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Classroom | null>(null);
   const [deleting, setDeleting] = useState<Classroom | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -46,25 +41,30 @@ export function ClassroomsManager() {
   }, [reload]);
 
   const loading = loaded?.key !== reload;
+  const items = loaded?.items;
+  const needle = search.trim().toLowerCase();
+  const visible = items?.filter(
+    (c) => !needle || c.name.toLowerCase().includes(needle) || c.grade_level.toLowerCase().includes(needle),
+  );
 
   async function run(fn: () => ReturnType<typeof api>, okText: string) {
     if (busy) return false;
     setBusy(true);
-    setMessage(null);
+    setError("");
     const r = await fn();
     setBusy(false);
     if (!r.ok) {
-      setMessage({ kind: "error", text: errorText(r.error) });
+      setError(errorText(r.error));
       return false;
     }
-    setMessage({ kind: "ok", text: okText });
+    toast.success(okText);
     setReload((n) => n + 1);
     return true;
   }
 
   return (
-    <div>
-      <h1 className="text-2xl font-semibold">ห้องเรียน</h1>
+    <div className="space-y-4">
+      <PageHeader title="ห้องเรียน" description="เพิ่มห้องเรียน ดูรายชื่อนักเรียน และจัดการข้อมูลห้องเรียนในแต่ละปีการศึกษา" />
 
       <ClassroomForm
         key="new"
@@ -76,76 +76,7 @@ export function ClassroomsManager() {
         onSave={(body) => run(() => api("/api/admin/classrooms", { body }), "เพิ่มห้องเรียนแล้ว")}
       />
 
-      {message ? (
-        <p role={message.kind === "error" ? "alert" : "status"} className={`mt-4 ${message.kind === "error" ? errorCls : noticeCls}`}>
-          {message.text}
-        </p>
-      ) : null}
-
-      {loading ? <p className="mt-4 text-sm text-slate-600" role="status">กำลังโหลด…</p> : null}
-      {!loading && loaded?.error ? (
-        <p role="alert" className={`mt-4 ${errorCls}`}>
-          {loaded.error}{" "}
-          <button type="button" className="underline" onClick={() => setReload((n) => n + 1)}>
-            ลองใหม่
-          </button>
-        </p>
-      ) : null}
-      {!loading && loaded?.items?.length === 0 ? <p className="mt-4 text-sm text-slate-600">ยังไม่มีห้องเรียน</p> : null}
-
-      {loaded?.items && loaded.items.length > 0 ? (
-        <div className={tableWrap}>
-          <table className="w-full min-w-[44rem]">
-            <caption className="sr-only">ห้องเรียน</caption>
-            <thead className="border-b border-slate-200 bg-slate-50">
-              <tr>
-                <th scope="col" className={thCls}>ชื่อห้อง</th>
-                <th scope="col" className={thCls}>ระดับชั้น</th>
-                <th scope="col" className={thCls}>ปีการศึกษา</th>
-                <th scope="col" className={thCls}>จำนวนนักเรียน</th>
-                <th scope="col" className={thCls}>จัดการ</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loaded.items.map((c) => (
-                <Fragment key={c.id}>
-                  <tr>
-                    <td className={tdCls}>{c.name}</td>
-                    <td className={tdCls}>{c.grade_level}</td>
-                    <td className={tdCls}>{c.academic_year}</td>
-                    <td className={tdCls}>{c.student_count}</td>
-                    <td className={tdCls}>
-                      <div className="flex flex-wrap gap-1">
-                        <button
-                          type="button"
-                          className={btnSmall}
-                          aria-expanded={expanded === c.id}
-                          onClick={() => setExpanded(expanded === c.id ? null : c.id)}
-                        >
-                          {expanded === c.id ? "ซ่อนรายชื่อ" : "ดูรายชื่อ"}
-                        </button>
-                        <button type="button" className={btnSmall} disabled={busy} onClick={() => setEditing(c)}>
-                          แก้ไข
-                        </button>
-                        <button type="button" className={btnSmallDanger} disabled={busy} onClick={() => setDeleting(c)}>
-                          ลบ
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  {expanded === c.id ? (
-                    <tr>
-                      <td colSpan={5} className="bg-slate-50 px-3 py-3">
-                        <Members classroom={c} onChanged={() => setReload((n) => n + 1)} />
-                      </td>
-                    </tr>
-                  ) : null}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      {error ? <Alert tone="error">{error}</Alert> : null}
 
       {editing ? (
         <ClassroomForm
@@ -164,10 +95,98 @@ export function ClassroomsManager() {
         />
       ) : null}
 
+      {items && items.length > 0 ? (
+        <TextField
+          id="classroom-search"
+          label="ค้นหาห้องเรียน (ชื่อห้องหรือระดับชั้น)"
+          type="search"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="sm:max-w-sm"
+        />
+      ) : null}
+
+      {loading && !items ? <LoadingState /> : null}
+      {!loading && loaded?.error ? <ErrorState message={loaded.error} onRetry={() => setReload((n) => n + 1)} /> : null}
+      {!loading && items?.length === 0 ? (
+        <EmptyState
+          icon="classroom"
+          title="ยังไม่มีห้องเรียน"
+          description="เพิ่มห้องเรียนแรกได้จากแบบฟอร์มด้านบน เช่น ชื่อห้อง ม.1/1 ระดับชั้น ม.1 แล้วจึงเพิ่มนักเรียนเข้าห้อง"
+        />
+      ) : null}
+      {visible && items && items.length > 0 && visible.length === 0 ? (
+        <EmptyState
+          icon="search"
+          title="ไม่พบห้องเรียนที่ค้นหา"
+          description="ลองค้นหาด้วยชื่อห้องหรือระดับชั้นอื่น"
+          action={
+            <Button variant="secondary" onClick={() => setSearch("")}>
+              ล้างการค้นหา
+            </Button>
+          }
+        />
+      ) : null}
+
+      {visible && visible.length > 0 ? (
+        <div className={`${tableWrap} ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+          <table className={`${tableCls} min-w-[44rem]`}>
+            <caption className="sr-only">ห้องเรียน</caption>
+            <thead className={theadCls}>
+              <tr>
+                <th scope="col" className={thCls}>ชื่อห้อง</th>
+                <th scope="col" className={thCls}>ระดับชั้น</th>
+                <th scope="col" className={thCls}>ปีการศึกษา</th>
+                <th scope="col" className={thCls}>จำนวนนักเรียน</th>
+                <th scope="col" className={thCls}>จัดการ</th>
+              </tr>
+            </thead>
+            <tbody className={tbodyCls}>
+              {visible.map((c) => (
+                <Fragment key={c.id}>
+                  <tr>
+                    <td data-label="ชื่อห้อง" className={tdCls}>{c.name}</td>
+                    <td data-label="ระดับชั้น" className={tdCls}>{c.grade_level}</td>
+                    <td data-label="ปีการศึกษา" className={tdCls}>{c.academic_year}</td>
+                    <td data-label="จำนวนนักเรียน" className={tdCls}>{c.student_count}</td>
+                    <td data-label="จัดการ" className={tdCls}>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          aria-expanded={expanded === c.id}
+                          onClick={() => setExpanded(expanded === c.id ? null : c.id)}
+                        >
+                          {expanded === c.id ? "ซ่อนรายชื่อ" : "ดูรายชื่อ"}
+                        </Button>
+                        <Button variant="secondary" size="sm" disabled={busy} onClick={() => setEditing(c)}>
+                          แก้ไข
+                        </Button>
+                        <Button variant="dangerOutline" size="sm" disabled={busy} onClick={() => setDeleting(c)}>
+                          ลบ
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                  {expanded === c.id ? (
+                    <tr>
+                      <td colSpan={5} className="bg-slate-50 px-4 py-3">
+                        <Members classroom={c} onChanged={() => setReload((n) => n + 1)} />
+                      </td>
+                    </tr>
+                  ) : null}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
       <ConfirmDialog
         open={deleting !== null}
+        tone="danger"
         title="ลบห้องเรียน"
-        message={`ต้องการลบห้องเรียน ${deleting?.name ?? ""} หรือไม่ การลบจะนำนักเรียนทั้งหมดออกจากห้องนี้ (ไม่ลบบัญชีนักเรียน)`}
+        message={`ต้องการลบห้องเรียน ${deleting?.name ?? ""} หรือไม่ การลบจะนำนักเรียนทั้งหมดออกจากห้องนี้ (ไม่ลบบัญชีนักเรียน) และไม่สามารถย้อนกลับได้`}
         confirmLabel="ลบห้องเรียน"
         busy={busy}
         onConfirm={async () => {
@@ -216,20 +235,27 @@ function ClassroomForm({
   }
 
   return (
-    <form onSubmit={submit} className={`${cardCls} mt-4 grid gap-3 sm:grid-cols-4`} aria-label={title}>
-      <h2 className="font-semibold sm:col-span-4">{title}</h2>
-      <div>
-        <label htmlFor={`${idPrefix}-name`} className={labelCls}>ชื่อห้อง (เช่น ม.1/1)</label>
-        <input id={`${idPrefix}-name`} required maxLength={50} value={name} onChange={(e) => setName(e.target.value)} className={inputCls} />
-      </div>
-      <div>
-        <label htmlFor={`${idPrefix}-grade`} className={labelCls}>ระดับชั้น (เช่น ม.1)</label>
-        <input id={`${idPrefix}-grade`} required maxLength={20} value={grade} onChange={(e) => setGrade(e.target.value)} className={inputCls} />
-      </div>
-      <div>
-        <label htmlFor={`${idPrefix}-year`} className={labelCls}>ปีการศึกษา (พ.ศ.)</label>
-        <input
+    <Card title={title}>
+      <form onSubmit={submit} className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4" aria-label={title}>
+        <TextField
+          id={`${idPrefix}-name`}
+          label="ชื่อห้อง (เช่น ม.1/1)"
+          required
+          maxLength={50}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <TextField
+          id={`${idPrefix}-grade`}
+          label="ระดับชั้น (เช่น ม.1)"
+          required
+          maxLength={20}
+          value={grade}
+          onChange={(e) => setGrade(e.target.value)}
+        />
+        <TextField
           id={`${idPrefix}-year`}
+          label="ปีการศึกษา (พ.ศ.)"
           type="number"
           required
           min={2000}
@@ -237,20 +263,19 @@ function ClassroomForm({
           step={1}
           value={year}
           onChange={(e) => setYear(e.target.value)}
-          className={inputCls}
         />
-      </div>
-      <div className="flex items-end gap-2">
-        <button type="submit" className={btnPrimary} disabled={busy}>
-          {submitLabel}
-        </button>
-        {onCancel ? (
-          <button type="button" className={btnSecondary} onClick={onCancel} disabled={busy}>
-            ยกเลิก
-          </button>
-        ) : null}
-      </div>
-    </form>
+        <div className="flex flex-wrap items-start gap-2 sm:col-span-3 lg:col-span-1 lg:pt-6">
+          <Button type="submit" icon={onCancel ? undefined : "plus"} busy={busy}>
+            {submitLabel}
+          </Button>
+          {onCancel ? (
+            <Button variant="secondary" onClick={onCancel} disabled={busy}>
+              ยกเลิก
+            </Button>
+          ) : null}
+        </div>
+      </form>
+    </Card>
   );
 }
 
@@ -258,6 +283,7 @@ type Member = { id: string; full_name: string; student_code: string | null; is_a
 type MembersLoaded = { key: number; items?: Member[]; error?: string };
 
 function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: () => void }) {
+  const toast = useToast();
   const [reload, setReload] = useState(0);
   const [loaded, setLoaded] = useState<MembersLoaded | null>(null);
   const [busy, setBusy] = useState(false);
@@ -293,56 +319,64 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
       setError(errorText(r.error));
       return;
     }
+    toast.success("นำนักเรียนออกจากห้องแล้ว");
     setReload((n) => n + 1);
     onChanged();
   }
 
   return (
-    <div>
+    <div className="space-y-3">
       <h3 className="text-sm font-semibold">รายชื่อนักเรียนในห้อง {classroom.name}</h3>
-      {loading ? <p className="mt-2 text-sm text-slate-600" role="status">กำลังโหลด…</p> : null}
+      {loading && !loaded?.items ? <LoadingState label="กำลังโหลดรายชื่อนักเรียน…" /> : null}
       {!loading && loaded?.error ? (
-        <p role="alert" className={`mt-2 ${errorCls}`}>
-          {loaded.error}
-        </p>
+        <ErrorState message={loaded.error} onRetry={() => setReload((n) => n + 1)} />
       ) : null}
-      {error ? (
-        <p role="alert" className={`mt-2 ${errorCls}`}>
-          {error}
-        </p>
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      {!loading && loaded?.items?.length === 0 ? (
+        <EmptyState
+          icon="users"
+          title="ยังไม่มีนักเรียนในห้องนี้"
+          description="เพิ่มนักเรียนเข้าห้องได้ที่หน้าจัดการผู้ใช้ หรือนำเข้ารายชื่อจากไฟล์ Excel"
+        />
       ) : null}
-      {!loading && loaded?.items?.length === 0 ? <p className="mt-2 text-sm text-slate-600">ยังไม่มีนักเรียนในห้องนี้</p> : null}
       {loaded?.items && loaded.items.length > 0 ? (
-        <table className="mt-2 w-full bg-white">
-          <caption className="sr-only">นักเรียนในห้อง {classroom.name}</caption>
-          <thead className="border-b border-slate-200">
-            <tr>
-              <th scope="col" className={thCls}>รหัสนักเรียน</th>
-              <th scope="col" className={thCls}>ชื่อ-นามสกุล</th>
-              <th scope="col" className={thCls}>สถานะ</th>
-              <th scope="col" className={thCls}>จัดการ</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loaded.items.map((m) => (
-              <tr key={m.id}>
-                <td className={tdCls}>{m.student_code ?? "-"}</td>
-                <td className={tdCls}>{m.full_name}</td>
-                <td className={tdCls}>{m.is_active ? "ใช้งาน" : "ระงับ"}</td>
-                <td className={tdCls}>
-                  <button type="button" className={btnSmallDanger} disabled={busy} onClick={() => setRemoving(m)}>
-                    นำออกจากห้อง
-                  </button>
-                </td>
+        <div className={tableWrap}>
+          <table className={`${tableCls} min-w-[32rem]`}>
+            <caption className="sr-only">นักเรียนในห้อง {classroom.name}</caption>
+            <thead className={theadCls}>
+              <tr>
+                <th scope="col" className={thCls}>รหัสนักเรียน</th>
+                <th scope="col" className={thCls}>ชื่อ-นามสกุล</th>
+                <th scope="col" className={thCls}>สถานะ</th>
+                <th scope="col" className={thCls}>จัดการ</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className={tbodyCls}>
+              {loaded.items.map((m) => (
+                <tr key={m.id}>
+                  <td data-label="รหัสนักเรียน" className={tdCls}>{m.student_code ?? "-"}</td>
+                  <td data-label="ชื่อ-นามสกุล" className={tdCls}>{m.full_name}</td>
+                  <td data-label="สถานะ" className={tdCls}>
+                    <Badge tone={m.is_active ? "success" : "danger"}>{m.is_active ? "ใช้งาน" : "ระงับ"}</Badge>
+                  </td>
+                  <td data-label="จัดการ" className={tdCls}>
+                    <div className="flex flex-wrap gap-2">
+                      <Button variant="dangerOutline" size="sm" disabled={busy} onClick={() => setRemoving(m)}>
+                        นำออกจากห้อง
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : null}
       <ConfirmDialog
         open={removing !== null}
+        tone="danger"
         title="นำนักเรียนออกจากห้อง"
-        message={`ต้องการนำ ${removing?.full_name ?? ""} ออกจากห้อง ${classroom.name} หรือไม่`}
+        message={`ต้องการนำ ${removing?.full_name ?? ""} ออกจากห้อง ${classroom.name} หรือไม่ บัญชีนักเรียนจะไม่ถูกลบ และสามารถเพิ่มกลับเข้าห้องได้ภายหลัง`}
         confirmLabel="นำออก"
         busy={busy}
         onConfirm={remove}

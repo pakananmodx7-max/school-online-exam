@@ -11,3 +11,4 @@ Day 1 (authentication, RBAC, admin user management) is implemented; see the chec
 4. [Security model](docs/04-security-model.md)
 5. [Five-day development checklist](docs/05-five-day-checklist.md)
 6. [Setup and operations](docs/06-operations.md)
+7. [UI/UX design system](docs/07-ui-design-system.md)

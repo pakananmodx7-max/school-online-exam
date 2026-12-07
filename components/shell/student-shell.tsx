@@ -26,9 +26,9 @@ export function StudentShell({
             </span>
             ระบบสอบออนไลน์
           </Link>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 items-center gap-1 sm:gap-2">
             <div className="min-w-0 text-right leading-tight" data-testid="current-user">
-              <p className="max-w-[45vw] truncate text-sm font-medium sm:max-w-xs">{fullName}</p>
+              <p className="max-w-[32vw] truncate text-sm font-medium sm:max-w-xs">{fullName}</p>
               {studentCode ? <p className="text-xs text-ink-muted">รหัส {studentCode}</p> : null}
             </div>
             <Link

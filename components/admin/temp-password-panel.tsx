@@ -1,7 +1,9 @@
 "use client";
 
-import { btnSecondary } from "./ui";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icons";
 
+/** Shown once after a password is created or reset. The value lives only in the caller's React state. */
 export function TempPasswordPanel({
   title,
   password,
@@ -15,18 +17,22 @@ export function TempPasswordPanel({
     <section
       role="status"
       aria-label="รหัสผ่านชั่วคราว"
-      className="mt-4 rounded-lg border-2 border-amber-400 bg-amber-50 p-4"
+      className="rounded-xl border-2 border-pending-500 bg-pending-50 p-4 text-pending-800 sm:p-5"
     >
-      <h2 className="font-semibold text-amber-900">{title}</h2>
-      <p className="mt-2 text-sm text-amber-900">
-        รหัสผ่านชั่วคราว: <code className="rounded bg-white px-2 py-1 text-lg font-bold tracking-wider">{password}</code>
-      </p>
-      <p className="mt-2 text-sm font-medium text-amber-900">
+      <h2 className="flex items-start gap-2 text-lg font-semibold">
+        <Icon name="key" className="mt-1 size-5" />
+        <span className="min-w-0">{title}</span>
+      </h2>
+      <p className="mt-3 text-sm">รหัสผ่านชั่วคราว:</p>
+      <code className="mt-1 block select-all break-all rounded-lg border border-pending-200 bg-surface px-4 py-3 font-mono text-2xl font-bold tracking-wider text-ink sm:text-3xl">
+        {password}
+      </code>
+      <p className="mt-3 text-sm font-medium">
         รหัสผ่านนี้จะแสดงเพียงครั้งเดียว และจะไม่แสดงอีก กรุณาจดบันทึกหรือแจ้งผู้ใช้ก่อนปิดแผงนี้
       </p>
-      <button type="button" className={`${btnSecondary} mt-3`} onClick={onDismiss}>
+      <Button variant="secondary" className="mt-4" onClick={onDismiss}>
         ปิด (บันทึกรหัสผ่านแล้ว)
-      </button>
+      </Button>
     </section>
   );
 }

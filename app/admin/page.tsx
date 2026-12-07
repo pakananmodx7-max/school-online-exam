@@ -102,9 +102,9 @@ export default async function AdminHome() {
               <tbody className={tbodyCls}>
                 {rows.map((row) => (
                   <tr key={row.id}>
-                    <td className={`${tdCls} whitespace-nowrap text-ink-muted`}>{time.format(new Date(row.created_at))}</td>
-                    <td className={tdCls}>{(row.actor_id && names.get(row.actor_id)) || <Badge>ระบบ</Badge>}</td>
-                    <td className={tdCls}>{auditActionLabel(row.action)}</td>
+                    <td data-label="เวลา" className={`${tdCls} whitespace-nowrap text-ink-muted`}>{time.format(new Date(row.created_at))}</td>
+                    <td data-label="ผู้ดำเนินการ" className={tdCls}>{(row.actor_id && names.get(row.actor_id)) || <Badge>ระบบ</Badge>}</td>
+                    <td data-label="รายการ" className={tdCls}>{auditActionLabel(row.action)}</td>
                   </tr>
                 ))}
               </tbody>
