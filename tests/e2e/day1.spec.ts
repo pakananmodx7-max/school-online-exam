@@ -86,6 +86,8 @@ test("admin signs in, must change password, imports a roster; a student then sig
   expect(password, `temporary password cell in ${JSON.stringify(cells)}`).toBeTruthy();
 
   await page.goto("/admin/users");
+  // The list is paged, so look the student up instead of expecting them on the first page.
+  await page.getByLabel("ค้นหา (ชื่อ รหัส หรืออีเมล)").fill(codes[0]);
   await expect(page.getByRole("cell", { name: codes[0] })).toBeVisible();
   await shot(page, "06-users");
 

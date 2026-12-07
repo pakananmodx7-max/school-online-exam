@@ -26,6 +26,10 @@ const PAGES: Record<"academic_admin" | "teacher" | "student", string[]> = {
 
 const shots = process.env.E2E_SCREENSHOT_DIR;
 const users = {} as Record<keyof typeof PAGES, TestUser>;
+/** One examinee per width, so each sees the exam page from the start. */
+const examinees = {} as Record<(typeof VIEWPORTS)[number]["name"], TestUser>;
+let openExamId = "";
+let roomId = "";
 
 test.beforeAll(async ({ browser }) => {
   [users.academic_admin, users.teacher, users.student] = await Promise.all([
@@ -39,7 +43,12 @@ test.beforeAll(async ({ browser }) => {
       `insert into public.classrooms (name, grade_level, academic_year) values ($1, 'มัธยมศึกษาปีที่ 4', 2569) returning id`,
       [`ม.4/${unique()}`],
     );
-    await db.query(`insert into public.classroom_students values ($1, $2)`, [room.rows[0].id, users.student.id]);
+    roomId = room.rows[0].id;
+    await db.query(`insert into public.classroom_students values ($1, $2)`, [roomId, users.student.id]);
+    for (const viewport of VIEWPORTS) {
+      examinees[viewport.name] = await createTestUser("student");
+      await db.query(`insert into public.classroom_students values ($1, $2)`, [room.rows[0].id, examinees[viewport.name].id]);
+    }
     await db.query(`insert into public.subjects (code, name) values ($1, $2)`, [
       unique("R").toUpperCase().slice(0, 12),
       "วิทยาศาสตร์และเทคโนโลยีเพื่อการพัฒนาคุณภาพชีวิตอย่างยั่งยืนในศตวรรษที่ยี่สิบเอ็ด",
@@ -77,7 +86,7 @@ test.beforeAll(async ({ browser }) => {
   const admin = await session(users.academic_admin);
   const lookups = await teacher.call("GET", "/api/teacher/lookups");
   const subjectId = lookups.subjects.at(-1).id;
-  const classroomId = lookups.classrooms[0].id;
+  const classroomId = roomId;
   const long = "จงพิจารณาข้อความต่อไปนี้แล้วเลือกคำตอบที่ถูกต้องที่สุดเกี่ยวกับกระบวนการสังเคราะห์ด้วยแสงของพืชในสภาพแวดล้อมที่มีแสงน้อย";
   const imported = await teacher.call("POST", "/api/teacher/questions/import/commit", {
     subject_id: subjectId,
@@ -87,10 +96,10 @@ test.beforeAll(async ({ browser }) => {
     ],
   });
   const questionIds = imported.question_ids as string[];
-  const make = async (title: string) => {
+  const make = async (title: string, opensInMinutes = 60) => {
     const { id } = await teacher.call("POST", "/api/teacher/exams", {
       subject_id: subjectId, title,
-      opens_at: new Date(Date.now() + 3600_000).toISOString(), closes_at: new Date(Date.now() + 3 * 3600_000).toISOString(), duration_minutes: 60,
+      opens_at: new Date(Date.now() + opensInMinutes * 60_000).toISOString(), closes_at: new Date(Date.now() + 3 * 3600_000).toISOString(), duration_minutes: 60,
     });
     await teacher.call("PUT", `/api/teacher/exams/${id}/questions`, { items: questionIds.map((question_id) => ({ question_id })) });
     await teacher.call("PUT", `/api/teacher/exams/${id}/classrooms`, { classroom_ids: [classroomId] });
@@ -99,10 +108,13 @@ test.beforeAll(async ({ browser }) => {
   const draft = await make("แบบทดสอบย่อยครั้งที่ 1 เรื่องการสังเคราะห์ด้วยแสง (ฉบับร่าง)");
   const pending = await make("การสอบกลางภาคเรียนที่ 2 ปีการศึกษา 2569 วิชาวิทยาศาสตร์และเทคโนโลยี");
   const approved = await make("การสอบปลายภาคเรียนที่ 2 ปีการศึกษา 2569");
-  for (const id of [pending, approved]) await teacher.call("POST", `/api/teacher/exams/${id}/submit`);
-  await admin.call("POST", `/api/admin/exams/${approved}/review`, { decision: "approve" });
-  PAGES.teacher.push(`/teacher/exams/${draft}`, `/teacher/exams/${pending}`);
-  PAGES.academic_admin.push(`/admin/exams/${pending}`, `/admin/exams/${approved}`);
+  // Open right now: the exam page, the monitor and the control overview have something to show.
+  openExamId = await make("การสอบย่อยวิชาวิทยาศาสตร์และเทคโนโลยี เรื่องการสังเคราะห์ด้วยแสงและการหายใจระดับเซลล์", -5);
+  for (const id of [pending, approved, openExamId]) await teacher.call("POST", `/api/teacher/exams/${id}/submit`);
+  for (const id of [approved, openExamId]) await admin.call("POST", `/api/admin/exams/${id}/review`, { decision: "approve" });
+  PAGES.teacher.push(`/teacher/exams/${draft}`, `/teacher/exams/${pending}`, `/teacher/exams/${openExamId}/monitor`);
+  PAGES.academic_admin.push(`/admin/exams/${pending}`, `/admin/exams/${approved}`, "/admin/control", `/teacher/exams/${openExamId}/monitor`);
+  PAGES.student.push(`/student/exams/${openExamId}`);
   await teacher.close();
   await admin.close();
 });
@@ -146,6 +158,40 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("button", { name: "เข้าสู่ระบบ" })).toBeVisible();
       await expectNoSidewaysScroll(page, "/login");
       if (shots) await page.screenshot({ path: path.join(shots, `${viewport.name}-login.png`), fullPage: true });
+    });
+
+    test("exam page: paper, lock screen", async ({ page }) => {
+      await signIn(page, examinees[viewport.name]);
+      await page.goto(`/student/exams/${openExamId}`);
+      await page.getByRole("button", { name: "เริ่มทำข้อสอบ" }).click();
+      await expect(page.locator("[data-phase]")).toHaveAttribute("data-phase", "in_progress");
+      // Timer, save status, navigation and submit are all reachable at this width.
+      await expect(page.getByRole("timer", { name: "เวลาที่เหลือ" })).toBeVisible();
+      await page.getByRole("radio").or(page.getByRole("textbox")).first().waitFor();
+      await expect(page.getByRole("button", { name: "ส่งข้อสอบ", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "ข้อถัดไป" })).toBeVisible();
+      if (viewport.width < 1024) {
+        await page.getByRole("button", { name: "ข้อทั้งหมด" }).click();
+        await expect(page.getByRole("navigation", { name: "รายการข้อสอบ" })).toBeVisible();
+        await expectNoSidewaysScroll(page, "exam navigator sheet");
+        await page.getByRole("button", { name: /^ข้อ 2 / }).click(); // jumps and closes the sheet
+        await expect(page.getByRole("navigation", { name: "รายการข้อสอบ" })).toBeHidden();
+      } else {
+        await expect(page.getByRole("navigation", { name: "รายการข้อสอบ" })).toBeVisible();
+      }
+      await expectNoSidewaysScroll(page, "exam page");
+      if (shots) await page.screenshot({ path: path.join(shots, `${viewport.name}-student-exam.png`), fullPage: true });
+
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      });
+      await expect(page.getByRole("alertdialog", { name: "ข้อสอบถูกล็อก" })).toBeVisible();
+      await expect(page.getByLabel("รหัสปลดล็อกจากครู")).toBeVisible();
+      await expect(page.getByRole("button", { name: "ปลดล็อก" })).toBeVisible();
+      await expectNoSidewaysScroll(page, "lock screen");
+      if (shots) await page.screenshot({ path: path.join(shots, `${viewport.name}-student-locked.png`), fullPage: true });
     });
 
     for (const role of Object.keys(PAGES) as (keyof typeof PAGES)[]) {

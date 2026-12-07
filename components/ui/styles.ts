@@ -29,7 +29,7 @@ export const hintCls = "mt-1 text-sm text-ink-muted";
 
 export const cardCls = "rounded-xl border border-line bg-surface p-4 shadow-xs sm:p-5";
 
-export const tableWrap = "overflow-x-auto rounded-xl border border-line bg-surface";
+export const tableWrap = "relative overflow-x-auto rounded-xl border border-line bg-surface";
 // `table-stack` turns each row into a labelled card below 768px (see globals.css);
 // cells need a data-label with their column name.
 export const tableCls = "table-stack w-full text-left";

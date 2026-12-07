@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { api, errorText } from "@/lib/client/api";
 import { formatDateTime } from "@/lib/exams/labels";
@@ -17,6 +17,49 @@ function phaseOf(e: StudentExam, now: number): Phase {
   if (now < new Date(e.opens_at).getTime()) return "upcoming";
   if (now >= new Date(e.closes_at).getTime()) return "closed";
   return "open";
+}
+
+function EntryAction({ exam, phase }: { exam: StudentExam; phase: Phase }) {
+  const status = exam.attempt_status;
+  if (status === "cancelled" || exam.exam_status === "cancelled") {
+    return <div className="mt-4"><Badge>การสอบถูกยกเลิก</Badge></div>;
+  }
+  if (status === "submitted") {
+    return <div className="mt-4"><Badge tone="success">ส่งข้อสอบแล้ว</Badge></div>;
+  }
+  if (status === "suspended") {
+    return (
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <Badge tone="danger">การสอบถูกระงับ</Badge>
+        <LinkButton href={`/student/exams/${exam.id}`} variant="secondary" size="lg" className="w-full sm:w-auto">
+          ดูสถานะ
+        </LinkButton>
+      </div>
+    );
+  }
+  if (exam.exam_status === "closed") {
+    return <div className="mt-4"><Badge>ปิดการสอบแล้ว</Badge></div>;
+  }
+  if (status === "in_progress" || status === "locked") {
+    return (
+      <div className="mt-4">
+        <LinkButton href={`/student/exams/${exam.id}`} size="lg" className="w-full sm:w-auto">
+          กลับเข้าสอบ
+        </LinkButton>
+        {status === "locked" ? <p className="mt-2 text-sm font-medium text-pending-800">ข้อสอบถูกล็อก ต้องใช้รหัสจากครู</p> : null}
+      </div>
+    );
+  }
+  if (phase === "open") {
+    return (
+      <div className="mt-4">
+        <LinkButton href={`/student/exams/${exam.id}`} size="lg" className="w-full sm:w-auto">
+          เข้าสอบ
+        </LinkButton>
+      </div>
+    );
+  }
+  return null;
 }
 
 function ExamCard({ exam, phase }: { exam: StudentExam; phase: Phase }) {
@@ -38,12 +81,7 @@ function ExamCard({ exam, phase }: { exam: StudentExam; phase: Phase }) {
         </div>
       </dl>
       {phase === "upcoming" ? <p className="mt-3 text-base text-ink-muted">เปิดสอบ {formatDateTime(exam.opens_at)}</p> : null}
-      {phase === "open" ? (
-        <div className="mt-4">
-          <Button size="lg" disabled className="w-full sm:w-auto">เข้าสอบ</Button>
-          <p className="mt-2 text-sm text-ink-muted">ระบบเข้าสอบยังไม่เปิดใช้งาน</p>
-        </div>
-      ) : null}
+      <EntryAction exam={exam} phase={phase} />
     </article>
   );
 }
