@@ -72,9 +72,10 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Roster import from Excel (validate, then import) | built |
 | Classrooms and members | built |
 | Subjects | built |
-| Dashboard additions: exams waiting for approval, today's exam schedule | Day 2 |
-| Exam approval queue (review paper and answer key, approve or return with a reason) | Day 2 |
-| Exam schedule (list and calendar by day) | Day 2 |
+| Dashboard additions: exams waiting for approval, upcoming approved exams | built |
+| Exam approval queue and review page (frozen paper with answer key, approve, or return with a required reason; withdraw an approval) | built |
+| Exam schedule (list of approved exams with not yet open / open / ended; no calendar view) | built |
+| Unlock policy: school default and per exam | built |
 | Live exam control: per exam, counts of started / locked / suspended / submitted, refreshed every 5 s | Day 3–4 |
 | Exam lock review: locked and suspended students, event timeline, reinstate / add time with a reason | Day 3–4 |
 | Score reports and export | Day 4 |
@@ -85,10 +86,13 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Screen | Status |
 |---|---|
 | Dashboard (counts available today) | built |
-| Dashboard additions: my exams by status, essays waiting for grading | Day 2–4 |
-| Create exam, step by step: 1 details → 2 questions → 3 check answer key → 4 classrooms and time → 5 review and submit for approval | Day 2 |
-| Add questions by pasting text or uploading a Word file; questions and choices are split automatically and shown for correction | Day 2 |
-| Answer-key check: every question listed with its marked answer; unanswered ones highlighted; cannot submit until all are set | Day 2 |
+| Dashboard: my exams by status, exams needing action, upcoming approved exams | built |
+| Dashboard addition: essays waiting for grading | Day 4 |
+| My exams (status filter, search, return reason shown) | built |
+| Question bank (search, filters, editor, archive / restore) | built |
+| Create exam, step by step: 1 details → 2 questions → 3 check answer key → 4 classrooms and time → 5 review and submit for approval; version history; withdraw to edit | built |
+| Add questions by pasting text or uploading a Word file; questions and choices are split automatically and shown for correction; pictures, equations and unplaced lines are reported | built |
+| Answer-key check: every question listed with its marked answer; the teacher confirms before submitting; a question without a key cannot be saved at all | built |
 | Exam monitor: students with status badges, event history, issue unlock code | Day 3 |
 | Essay grading ordered by classroom, then student list | Day 4 |
 | Results: view per classroom, download | Day 4 |
@@ -98,7 +102,7 @@ planned for in the checklist. Menu entries appear only when their page exists.
 | Screen | Status |
 |---|---|
 | Login (large fields, show/hide password, one button) | built |
-| Exam schedule (empty state until exams exist) | built |
+| Exam schedule from approved exams (today / upcoming / past, state from server time); no way into an exam until Day 3 | built |
 | Readiness check before the exam: browser, fullscreen, connection, clock; plain pass / fix-this results | Day 3 |
 | Exam page (see section 5) | Day 3 |
 | Submit confirmation: answered / unanswered counts, list of unanswered numbers, confirm button | Day 3 |

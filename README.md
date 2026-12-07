@@ -3,7 +3,9 @@ School Online Examination System - A secure online examination platform supporti
 
 ## Planning documents
 
-Day 1 (authentication, RBAC, admin user management) is implemented; see the checklist for status.
+Day 1 (authentication, RBAC, admin user management) and Day 2 (question bank, text / Word import,
+exam builder, approval workflow with versions) are implemented and tested locally. The exam engine,
+anti-cheating, grading, results and load testing are not built yet; see the checklist for status.
 
 1. [Architecture plan](docs/01-architecture.md)
 2. [Database schema](docs/02-database-schema.md)

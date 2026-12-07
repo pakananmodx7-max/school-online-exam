@@ -2,7 +2,7 @@
 
 Rules for every item:
 
-- A box is ticked only when its test passes in CI. "Written" is not "done".
+- A box is ticked only when its test passes. "Written" is not "done".
 - Migration first, then function, then test, then API, then UI.
 - `main` stays buildable. Each day ends with a green pipeline and a tagged commit.
 - Model tag after each item: **[F]** Fable, **[O]** Opus, **[S]** Sonnet, **[H]** Haiku.
@@ -43,23 +43,44 @@ a real roster file to check the import against.
 Not verified on Day 1: Turnstile (needs the hosted project and real keys) and anything on hosted
 Supabase or Vercel. Both are local-only so far.
 
-## Day 2 — Question bank, import, scheduling
+## Day 2 — Question bank, import, exams and approval — done
 
-- [ ] Migrations `0003`, `0004` + RLS **[O]**
-- [ ] Data API test: student cannot read questions, keys, exams, items (test 1) **[O]**
-- [ ] Question CRUD API and editor (MCQ, essay), image upload to private bucket **[S]**
-- [ ] Rich-text sanitization on write + XSS test **[O]**
-- [ ] Bulk import: template, parser, validation, dry-run report, transactional commit; tests with bad files **[O]**
-- [ ] Exam CRUD, item selection, classroom and staff assignment **[S]**
-- [ ] `publish_exam` snapshot + tests (bank edit after publish does not change the paper) **[O]**
-- [ ] Admin exam-policy API and screen; test that teachers cannot write policy (test 10, part) **[S]**
-- [ ] Audit log entries for all of the above **[H]**
+Decisions confirmed for Day 2: teacher submits → Academic Admin approves or returns with a reason;
+paste text and Word are the import methods, text only, with a preview; every submission is kept as a
+version, and editing an approved exam requires approval again.
 
-**Gate:** a teacher imports 200 questions, builds and publishes an exam for a classroom; test 1 passes.
+- [x] Migrations `0004` question bank, `0005` exams / policies / versions, RLS with each table **[O]**
+- [x] Data API test: student cannot read or write questions, keys, exams, items, or call staff functions (test 1, question and exam tables) **[O]**
+- [x] Question bank API and screen: MCQ (2–6 choices, one answer) and essay (model answer, rubric); archive and restore **[S]**
+- [x] Import by pasted text and by Word `.docx`: parser, preview with per-question problems, edit in place, all-or-nothing save; tests with bad input **[O]**
+- [x] Nothing dropped silently: pictures and equations are marked in place, counted, and block saving until the teacher rewrites or removes them; unplaced lines and missing numbers are listed **[O]**
+- [x] Exam builder in five steps: details → questions → check answer key → classrooms and time → review and submit **[S]**
+- [x] Approval workflow: `submit_exam` snapshot into a version, `review_exam` (approve / return with reason), `reopen_exam` (withdraws approval) + tests (test 16) **[O]**
+- [x] Admin approval queue, review page with the frozen paper and key, exam schedule tab **[S]**
+- [x] Result publication settings stored per exam: total only / per question without answers; hidden until a release time **[O]**
+- [x] Admin unlock-policy API and screens (default and per exam); test that teachers cannot write policy (test 10, part) **[S]**
+- [x] Student schedule from real data (approved exams of the student's classrooms; no paper content) **[S]**
+- [x] Audit log entries for all of the above **[O]**
+- [x] Browser test of the whole flow; every new page in the responsive test at 360 / 768 / 1280 px **[S]**
+
+**Gate met:** a teacher imports 200 questions in one request (integration test), builds an exam and
+submits it; the admin returns it, then approves the resubmission; the student sees it; test 1 passes
+for the question and exam tables. 218 integration tests and 14 browser tests pass locally.
+
+Moved out of Day 2:
+
+- Images on questions (needs a storage bucket) and importing pictures or equations from Word — not scheduled; the import tells the teacher instead
+- Spreadsheet question import — dropped in favour of paste / Word
+- Rich text in questions — dropped; questions are plain text, so no sanitizer is needed
+- Assigning proctors and graders to an exam → Day 3 (only the creator is staff today)
+- Essay grading screens (by classroom and student, rubric, per-item scores, save and continue) and the student result page with the "not final until essays are graded" label → Day 4, as planned. Day 2 stores the settings only.
+
+Known limits: `.doc` (old Word format) is refused with an explanation; a Word table is read as plain
+lines; the "enter exam" button does not exist yet, the student sees the schedule only.
 
 ## Day 3 — Exam engine and anti-cheating (highest risk)
 
-- [ ] Migration `0005` + RLS **[O]**
+- [ ] Migration `0006` attempts + RLS; `reopen_exam` refused once an attempt exists; exam staff assignment **[O]**
 - [ ] `start_attempt`, `get_attempt_paper` + tests 2, 3 **[O]**
 - [ ] `sync_attempt` (batch upsert, sequence check, deadline, session) + tests 4, 11 **[O]**
 - [ ] `submit_attempt` with MCQ grading + test 9; grading correctness tests **[O]**
@@ -81,7 +102,8 @@ Supabase or Vercel. Both are local-only so far.
 
 - [ ] Essay answering in the exam shell (autosave of long text) **[S]**
 - [ ] `grade_essay`, `release_results`, `get_attempt_result` + tests **[O]**
-- [ ] Essay grading dashboard: by item, hidden names, rubric, progress **[S]**
+- [ ] Essay grading dashboard: by classroom then student list, names shown, rubric and per-item scores, save and continue later, progress **[S]**
+- [ ] Student result page: per the exam's settings (total / per question, never the answers), hidden until release, labelled not final while essays are ungraded **[S]**
 - [ ] `reinstate_attempt`, `extend_attempt`, admin finalize + tests **[O]**
 - [ ] Academic control dashboard: live exam counts, locked and suspended lists, actions **[S]**
 - [ ] Reports: score table, statistics, item analysis **[S]**

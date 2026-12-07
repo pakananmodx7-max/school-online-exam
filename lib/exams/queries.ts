@@ -48,6 +48,7 @@ export function toQuestion(row: unknown, viewer: { id: string; isAdmin: boolean 
     rubric: key?.rubric ?? null,
     is_mine: q.owner_id === viewer.id,
     can_edit: (q.owner_id === viewer.id || viewer.isAdmin) && !q.is_archived,
+    can_restore: (q.owner_id === viewer.id || viewer.isAdmin) && q.is_archived,
   };
 }
 

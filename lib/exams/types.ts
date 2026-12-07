@@ -23,6 +23,7 @@ export type Question = {
   rubric: string | null;
   is_mine: boolean;
   can_edit: boolean;
+  can_restore: boolean;
 };
 export type QuestionList = { items: Question[]; total: number; page: number; page_size: number };
 
@@ -40,7 +41,7 @@ export type QuestionInput = {
 
 export type ParseIssue = { level: "error" | "warning"; code: string; message: string };
 export type ParsedQuestion = {
-  number: number;
+  number: number | null;
   line: number;
   type: QuestionType;
   stem: string;

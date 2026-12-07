@@ -15,16 +15,19 @@ const VIEWPORTS = [
   { name: "desktop", width: 1280, height: 800 },
 ] as const;
 
-const PAGES = {
-  academic_admin: ["/admin", "/admin/users", "/admin/users/import", "/admin/classrooms", "/admin/subjects", "/teacher", "/change-password"],
-  teacher: ["/teacher", "/change-password"],
+const PAGES: Record<"academic_admin" | "teacher" | "student", string[]> = {
+  academic_admin: [
+    "/admin", "/admin/users", "/admin/users/import", "/admin/classrooms", "/admin/subjects",
+    "/admin/exams", "/admin/settings/exam-policy", "/teacher", "/change-password",
+  ],
+  teacher: ["/teacher", "/teacher/exams", "/teacher/exams/new", "/teacher/questions", "/teacher/questions/import", "/change-password"],
   student: ["/student", "/change-password"],
-} as const;
+};
 
 const shots = process.env.E2E_SCREENSHOT_DIR;
 const users = {} as Record<keyof typeof PAGES, TestUser>;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ browser }) => {
   [users.academic_admin, users.teacher, users.student] = await Promise.all([
     createTestUser("academic_admin"),
     createTestUser("teacher"),
@@ -46,6 +49,62 @@ test.beforeAll(async () => {
       "เด็กชายกิตติพัฒน์วรเมธ ศรีสุวรรณวัฒนาพงศ์ไพบูลย์",
     ]);
   });
+
+  // A real exam with long Thai text: one waiting for approval (admin review page),
+  // one draft (teacher builder), one approved (student schedule).
+  const baseURL = test.info().project.use.baseURL!;
+  // Calls are made from inside a signed-in page: the session cookie is Secure and
+  // httpOnly, so only the browser itself will send it.
+  const session = async (user: TestUser) => {
+    const context = await browser.newContext({ baseURL });
+    const page = await context.newPage();
+    await signIn(page, user);
+    await page.goto("/change-password");
+    const call = (method: string, url: string, data?: unknown) =>
+      page.evaluate(async ([m, u, d]) => {
+        const response = await fetch(u as string, {
+          method: m as string,
+          headers: d === undefined ? undefined : { "content-type": "application/json" },
+          body: d === undefined ? undefined : JSON.stringify(d),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(`${m} ${u}: ${response.status} ${JSON.stringify(body)}`);
+        return body.data;
+      }, [method, url, data] as const);
+    return { call, close: () => context.close() };
+  };
+  const teacher = await session(users.teacher);
+  const admin = await session(users.academic_admin);
+  const lookups = await teacher.call("GET", "/api/teacher/lookups");
+  const subjectId = lookups.subjects.at(-1).id;
+  const classroomId = lookups.classrooms[0].id;
+  const long = "จงพิจารณาข้อความต่อไปนี้แล้วเลือกคำตอบที่ถูกต้องที่สุดเกี่ยวกับกระบวนการสังเคราะห์ด้วยแสงของพืชในสภาพแวดล้อมที่มีแสงน้อย";
+  const imported = await teacher.call("POST", "/api/teacher/questions/import/commit", {
+    subject_id: subjectId,
+    questions: [
+      { type: "mcq", stem: long, points: 2, options: ["คลอโรฟิลล์ดูดกลืนแสงสีแดงและสีน้ำเงินได้ดีที่สุด", "พืชไม่ต้องการน้ำ", "ออกซิเจนเป็นสารตั้งต้น", "ไม่มีข้อใดถูก"].map((body, i) => ({ body, is_correct: i === 0 })) },
+      { type: "essay", stem: "จงอธิบายความสัมพันธ์ระหว่างการสังเคราะห์ด้วยแสงและการหายใจระดับเซลล์", points: 10, model_answer: "ผลผลิตของกระบวนการหนึ่งเป็นสารตั้งต้นของอีกกระบวนการหนึ่ง" },
+    ],
+  });
+  const questionIds = imported.question_ids as string[];
+  const make = async (title: string) => {
+    const { id } = await teacher.call("POST", "/api/teacher/exams", {
+      subject_id: subjectId, title,
+      opens_at: new Date(Date.now() + 3600_000).toISOString(), closes_at: new Date(Date.now() + 3 * 3600_000).toISOString(), duration_minutes: 60,
+    });
+    await teacher.call("PUT", `/api/teacher/exams/${id}/questions`, { items: questionIds.map((question_id) => ({ question_id })) });
+    await teacher.call("PUT", `/api/teacher/exams/${id}/classrooms`, { classroom_ids: [classroomId] });
+    return id as string;
+  };
+  const draft = await make("แบบทดสอบย่อยครั้งที่ 1 เรื่องการสังเคราะห์ด้วยแสง (ฉบับร่าง)");
+  const pending = await make("การสอบกลางภาคเรียนที่ 2 ปีการศึกษา 2569 วิชาวิทยาศาสตร์และเทคโนโลยี");
+  const approved = await make("การสอบปลายภาคเรียนที่ 2 ปีการศึกษา 2569");
+  for (const id of [pending, approved]) await teacher.call("POST", `/api/teacher/exams/${id}/submit`);
+  await admin.call("POST", `/api/admin/exams/${approved}/review`, { decision: "approve" });
+  PAGES.teacher.push(`/teacher/exams/${draft}`, `/teacher/exams/${pending}`);
+  PAGES.academic_admin.push(`/admin/exams/${pending}`, `/admin/exams/${approved}`);
+  await teacher.close();
+  await admin.close();
 });
 
 async function signIn(page: Page, user: TestUser) {

@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, PageHeader } from "@/components/ui/layout";
-import { EmptyState } from "@/components/ui/states";
+import { ExamSchedule } from "@/components/student/exam-schedule";
 import { requirePageRole } from "@/lib/auth/session";
 
 export default async function StudentHome() {
@@ -38,11 +38,7 @@ export default async function StudentHome() {
         </dl>
       </Card>
       <div className="mt-6">
-        <EmptyState
-          icon="calendar"
-          title="ยังไม่มีรายการสอบ"
-          description="เมื่อครูกำหนดการสอบให้ห้องของคุณ รายการสอบจะแสดงที่หน้านี้พร้อมวันและเวลา"
-        />
+        <ExamSchedule />
       </div>
     </>
   );

@@ -207,6 +207,11 @@ describe("question bank", () => {
     expect((await get(teacher, `/api/teacher/questions/${id}`)).data.is_archived).toBe(true);
     const again = json(await teacher.request(`/api/teacher/questions/${id}`, { method: "PATCH", json: { subject_id: subjectId, ...essay("แก้หลังเก็บ") } }));
     expect((await again).status).not.toBe(200);
+
+    // Only the owner (or an admin) can bring it back; then it is editable again.
+    expect([403, 404]).toContain((await other.request(`/api/teacher/questions/${id}/restore`, { method: "POST" })).status);
+    expect((await teacher.request(`/api/teacher/questions/${id}/restore`, { method: "POST" })).status).toBe(200);
+    expect((await get(teacher, `/api/teacher/questions/${id}`)).data).toMatchObject({ is_archived: false, can_edit: true });
   });
 
   it("other teachers can read and reuse a question but not change it; an admin can", async () => {

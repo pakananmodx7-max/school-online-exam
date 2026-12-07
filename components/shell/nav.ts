@@ -3,8 +3,8 @@ import type { IconName } from "@/components/ui/icons";
 export type NavItem = { href: string; label: string; icon: IconName };
 export type NavGroup = { title?: string; items: NavItem[] };
 
-// Only pages that exist are listed. Exam, question-bank, grading and report
-// entries are added by the modules that implement them (see docs/07).
+// Only pages that exist are listed. Grading and report entries are added by
+// the modules that implement them (see docs/07).
 export const ADMIN_NAV: NavGroup[] = [
   { items: [{ href: "/admin", label: "ภาพรวม", icon: "home" }] },
   {
@@ -15,12 +15,29 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/classrooms", label: "ห้องเรียน", icon: "classroom" },
     ],
   },
+  {
+    title: "ข้อสอบ",
+    items: [
+      { href: "/admin/exams", label: "อนุมัติและตารางสอบ", icon: "calendar" },
+      { href: "/admin/settings/exam-policy", label: "นโยบายปลดล็อก", icon: "key" },
+    ],
+  },
   { title: "ข้อมูลพื้นฐาน", items: [{ href: "/admin/subjects", label: "รายวิชา", icon: "book" }] },
   { title: "มุมมองอื่น", items: [{ href: "/teacher", label: "หน้าของครู", icon: "clipboard" }] },
 ];
 
 export function teacherNav(isAdmin: boolean): NavGroup[] {
-  const groups: NavGroup[] = [{ items: [{ href: "/teacher", label: "ภาพรวม", icon: "home" }] }];
+  const groups: NavGroup[] = [
+    { items: [{ href: "/teacher", label: "ภาพรวม", icon: "home" }] },
+    {
+      title: "ข้อสอบ",
+      items: [
+        { href: "/teacher/exams", label: "ข้อสอบของฉัน", icon: "clipboard" },
+        { href: "/teacher/questions", label: "คลังข้อสอบ", icon: "book" },
+        { href: "/teacher/questions/import", label: "นำเข้าข้อสอบ", icon: "upload" },
+      ],
+    },
+  ];
   if (isAdmin) groups.push({ title: "มุมมองอื่น", items: [{ href: "/admin", label: "ฝ่ายวิชาการ", icon: "shield" }] });
   return groups;
 }

@@ -107,6 +107,7 @@ describe("teacher API", () => {
     ["GET", `/api/teacher/questions/${zero}`],
     ["PATCH", `/api/teacher/questions/${zero}`, question],
     ["DELETE", `/api/teacher/questions/${zero}`],
+    ["POST", `/api/teacher/questions/${zero}/restore`],
     ["POST", "/api/teacher/questions/import/parse", { text: "1. x" }],
     ["POST", "/api/teacher/questions/import/commit", { subject_id: zero, questions: [question] }],
     ["GET", "/api/teacher/exams"],
