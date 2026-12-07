@@ -45,6 +45,11 @@ export function dbError(error: { code?: string; message?: string }): ApiError {
     case "23514":
     case "22P02":
       return new ApiError("VALIDATION_ERROR", "The data violates a rule");
+    case "22023":
+      // Raised on purpose by our own functions; the message is a reason code.
+      return new ApiError("VALIDATION_ERROR", "The data violates a rule", { reason: error.message });
+    case "55000":
+      return new ApiError("CONFLICT", "Not possible in the current state", { reason: error.message });
     case "42501":
       return new ApiError("FORBIDDEN", "Not allowed");
     case "P0002":

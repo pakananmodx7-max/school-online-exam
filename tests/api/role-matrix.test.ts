@@ -51,6 +51,8 @@ describe("pages", () => {
   });
 });
 
+const policy = { max_unlocks: 0, unlock_code_ttl_seconds: 60, unlock_issuers: "admin_only", require_fullscreen: false, heartbeat_gap_action: "lock", heartbeat_gap_seconds: 30 };
+
 describe("admin API", () => {
   const routes: [string, string, unknown?][] = [
     ["GET", "/api/admin/users"],
@@ -70,6 +72,11 @@ describe("admin API", () => {
     ["POST", "/api/admin/subjects", { code: unique("S"), name: "x" }],
     ["PATCH", `/api/admin/subjects/${zero}`, { code: "X", name: "x" }],
     ["DELETE", `/api/admin/subjects/${zero}`],
+    ["POST", `/api/admin/exams/${zero}/review`, { decision: "approve" }],
+    ["GET", `/api/admin/exams/${zero}/policy`],
+    ["PUT", `/api/admin/exams/${zero}/policy`, policy],
+    ["GET", "/api/admin/settings/exam-policy"],
+    ["PUT", "/api/admin/settings/exam-policy", policy],
   ];
 
   for (const [method, path, body] of routes) {
@@ -88,5 +95,56 @@ describe("admin API", () => {
   it("nothing was created by the refused calls", async () => {
     const list = await (await browsers.academic_admin.request("/api/admin/users?q=A1234")).json();
     expect(list.data.items).toEqual([]);
+  });
+});
+
+describe("teacher API", () => {
+  const question = { subject_id: zero, type: "essay", stem: "x", points: 1 };
+  const routes: [string, string, unknown?][] = [
+    ["GET", "/api/teacher/lookups"],
+    ["GET", "/api/teacher/questions"],
+    ["POST", "/api/teacher/questions", question],
+    ["GET", `/api/teacher/questions/${zero}`],
+    ["PATCH", `/api/teacher/questions/${zero}`, question],
+    ["DELETE", `/api/teacher/questions/${zero}`],
+    ["POST", "/api/teacher/questions/import/parse", { text: "1. x" }],
+    ["POST", "/api/teacher/questions/import/commit", { subject_id: zero, questions: [question] }],
+    ["GET", "/api/teacher/exams"],
+    ["POST", "/api/teacher/exams", { subject_id: zero, title: "x" }],
+    ["GET", `/api/teacher/exams/${zero}`],
+    ["PATCH", `/api/teacher/exams/${zero}`, { subject_id: zero, title: "x" }],
+    ["DELETE", `/api/teacher/exams/${zero}`],
+    ["PUT", `/api/teacher/exams/${zero}/questions`, { items: [] }],
+    ["PUT", `/api/teacher/exams/${zero}/classrooms`, { classroom_ids: [] }],
+    ["POST", `/api/teacher/exams/${zero}/submit`],
+    ["POST", `/api/teacher/exams/${zero}/reopen`],
+    ["GET", `/api/teacher/exams/${zero}/versions/${zero}`],
+  ];
+
+  for (const [method, path, body] of routes) {
+    it(`${method} ${path} refuses anonymous (401) and student (403)`, async () => {
+      const anonymous = await browsers.anonymous.request(path, { method, json: body });
+      expect(anonymous.status).toBe(401);
+      const student = await browsers.student.request(path, { method, json: body });
+      expect(student.status).toBe(403);
+      expect((await student.json()).error.code).toBe("FORBIDDEN");
+    });
+  }
+});
+
+describe("student API", () => {
+  it("GET /api/student/exams refuses anonymous (401), teacher and admin (403)", async () => {
+    expect((await browsers.anonymous.request("/api/student/exams")).status).toBe(401);
+    for (const who of ["teacher", "academic_admin"] as const) {
+      expect((await browsers[who].request("/api/student/exams")).status).toBe(403);
+    }
+    const own = await browsers.student.request("/api/student/exams");
+    expect(own.status).toBe(200);
+    expect((await own.json()).data.items).toEqual([]);
+  });
+
+  it("state-changing teacher routes also refuse a request from another origin", async () => {
+    const response = await browsers.teacher.request("/api/teacher/exams", { json: { subject_id: zero, title: "x" }, origin: "https://evil.example" });
+    expect(response.status).toBe(403);
   });
 });
