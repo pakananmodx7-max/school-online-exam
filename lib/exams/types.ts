@@ -59,7 +59,7 @@ export type ImportPreview = {
 };
 export type ImportCommitResult = { created: number; question_ids: string[]; added_to_exam: boolean; exam_error?: string };
 
-export type ExamStatus = "draft" | "pending_approval" | "returned" | "approved" | "closed" | "archived";
+export type ExamStatus = "draft" | "pending_approval" | "returned" | "approved" | "closed" | "cancelled" | "archived";
 export type VersionStatus = "pending" | "approved" | "returned" | "withdrawn" | "superseded";
 
 export type ExamListItem = {
@@ -166,5 +166,96 @@ export type StudentExam = {
   closes_at: string;
   duration_minutes: number;
   item_count: number;
+  exam_status: "approved" | "closed" | "cancelled";
+  attempt_id: string | null;
+  attempt_status: AttemptStatus | null;
 };
 export type StudentExamList = { server_now: string; items: StudentExam[] };
+
+// ---------------------------------------------------------------- exam runtime (Day 3)
+
+export type AttemptStatus = "in_progress" | "locked" | "suspended" | "submitted" | "cancelled";
+
+/** Returned by every student runtime endpoint (HTTP 200 even when `ok` is false). */
+export type AttemptState = {
+  ok: boolean;
+  /** Why the request was refused: SESSION_REPLACED, ATTEMPT_LOCKED, ATTEMPT_SUSPENDED, ATTEMPT_SUBMITTED, ATTEMPT_CANCELLED, ATTEMPT_NOT_LOCKED, UNLOCK_CODE_INVALID, UNLOCK_LIMIT_REACHED */
+  reason?: string;
+  attempt_id: string;
+  status: AttemptStatus;
+  /** Server clock. Compute the countdown from deadline_at - server_now, never from the device clock. */
+  server_now: string;
+  deadline_at: string;
+  started_at: string;
+  submitted_at: string | null;
+  unlocks_used: number;
+  max_unlocks: number;
+  require_fullscreen: boolean;
+};
+/** POST /api/student/exams/[id]/attempt */
+export type AttemptStart = AttemptState & { session_id: string | null; resumed: boolean };
+
+export type PaperItem = {
+  id: string;
+  type: QuestionType;
+  points: number;
+  stem: string;
+  /** Already in the order to show. Empty for essays. */
+  options: { id: string; body: string }[];
+};
+export type SavedAnswer = { item_id: string; option_id: string | null; text: string | null; seq: number };
+/** GET /api/student/attempts/[id]?session_id= — items and answers are null unless status is in_progress. */
+export type AttemptPaper = AttemptState & {
+  exam: { id: string; title: string; instructions: string | null; subject_name: string };
+  items?: PaperItem[] | null;
+  answers?: SavedAnswer[] | null;
+};
+/** POST /api/student/attempts/[id]/sync  body { session_id, answers: [{ item_id, option_id?, text?, seq }] } */
+export type SyncResult = AttemptState & { accepted: { item_id: string; seq: number }[] };
+/** POST /api/student/attempts/[id]/unlock  body { code } */
+export type UnlockResult = AttemptState & { session_id?: string; tries_left?: number };
+/** POST /api/student/attempts/[id]/submit  body { idempotency_key } */
+export type SubmitResult = AttemptState & { already_submitted?: boolean };
+export type ViolationType = "tab_hidden" | "window_blur" | "fullscreen_exit";
+
+export type MonitorStatus = AttemptStatus | "not_started";
+export type MonitorStudent = {
+  student_id: string;
+  student_code: string;
+  full_name: string;
+  classroom: string;
+  attempt_id: string | null;
+  status: MonitorStatus;
+  started_at: string | null;
+  deadline_at: string | null;
+  last_seen_at: string | null;
+  submitted_at: string | null;
+  submit_reason: "student" | "timeout" | "exam_closed" | "admin" | null;
+  unlocks_used: number;
+  violations: number;
+  answered: number;
+};
+/** GET /api/teacher/exams/[id]/monitor */
+export type ExamMonitor = {
+  server_now: string;
+  exam: {
+    id: string; title: string; status: ExamStatus; opens_at: string; closes_at: string; duration_minutes: number;
+    item_count: number; max_unlocks: number; unlock_issuers: "exam_staff" | "admin_only";
+    can_issue_codes: boolean; can_close: boolean; is_admin: boolean;
+  };
+  students: MonitorStudent[];
+  counts: { assigned: number; not_started: number; in_progress: number; locked: number; suspended: number; submitted: number; cancelled: number };
+};
+/** POST /api/teacher/attempts/[id]/unlock-code (201). Shown once. */
+export type IssuedCode = { code: string; expires_at: string; unlocks_used: number; max_unlocks: number };
+/** GET /api/teacher/attempts/[id]/events */
+export type AttemptEvents = {
+  attempt: { id: string; exam_id: string; student_id: string; status: AttemptStatus; started_at: string; deadline_at: string; submitted_at: string | null; submit_reason: string | null; unlock_count: number; violation_count: number };
+  events: { id: number; type: string; detail: Record<string, unknown>; created_at: string }[];
+};
+/** GET /api/teacher/exams/[id]/staff ; PUT body { staff: [{ teacher_id, duty }] } */
+export type ExamStaff = {
+  can_edit: boolean;
+  staff: { teacher_id: string; duty: "owner" | "proctor" | "grader"; full_name: string | null }[];
+  teachers: { id: string; full_name: string; role: string }[];
+};

@@ -1,6 +1,6 @@
 import type { ExamStatus, QuestionType, VersionStatus } from "./types";
 
-type Tone = "neutral" | "brand" | "success" | "pending" | "danger";
+type Tone = "neutral" | "info" | "success" | "pending" | "danger";
 
 export const EXAM_STATUS: Record<ExamStatus, { label: string; tone: Tone }> = {
   draft: { label: "ฉบับร่าง", tone: "neutral" },
@@ -8,6 +8,7 @@ export const EXAM_STATUS: Record<ExamStatus, { label: string; tone: Tone }> = {
   returned: { label: "ส่งกลับให้แก้ไข", tone: "danger" },
   approved: { label: "อนุมัติแล้ว", tone: "success" },
   closed: { label: "ปิดการสอบแล้ว", tone: "neutral" },
+  cancelled: { label: "ยกเลิกการสอบ", tone: "danger" },
   archived: { label: "เก็บเข้าคลัง", tone: "neutral" },
 };
 
@@ -62,6 +63,27 @@ export const REASONS_TH: Record<string, string> = {
   REVIEW_NOTE_TOO_LONG: "หมายเหตุยาวเกินไป",
   EXAM_NOT_PENDING: "ข้อสอบนี้ไม่ได้อยู่ในสถานะรออนุมัติแล้ว กรุณาโหลดหน้าใหม่",
   EXAM_NOT_REOPENABLE: "ข้อสอบนี้ไม่ได้อยู่ในสถานะที่ถอนกลับมาแก้ไขได้",
+  EXAM_HAS_ATTEMPTS: "มีนักเรียนเริ่มสอบแล้ว จึงแก้ไขหรือถอนข้อสอบฉบับนี้ไม่ได้",
+  EXAM_VERSION_IN_USE: "ข้อสอบฉบับนี้ถูกใช้สอบแล้ว แก้ไขไม่ได้",
+  EXAM_NOT_OPEN: "ข้อสอบนี้ไม่ได้เปิดสอบอยู่",
+  EXAM_NOT_OPEN_YET: "ยังไม่ถึงเวลาเปิดสอบ",
+  EXAM_WINDOW_ENDED: "หมดเวลาเข้าสอบแล้ว",
+  EXAM_NOT_CANCELLABLE: "ข้อสอบนี้ไม่ได้อยู่ในสถานะที่ยกเลิกได้",
+  EXAM_STAFF_INVALID: "รายชื่อครูผู้คุมสอบหรือผู้ตรวจไม่ถูกต้อง",
+  ATTEMPT_NOT_LOCKED: "การสอบของนักเรียนคนนี้ไม่ได้ถูกล็อกอยู่",
+  ATTEMPT_NOT_SUSPENDED: "การสอบของนักเรียนคนนี้ไม่ได้ถูกระงับอยู่",
+  ATTEMPT_NOT_ACTIVE: "การสอบของนักเรียนคนนี้สิ้นสุดแล้ว",
+  ATTEMPT_TIME_OVER: "เวลาสอบของนักเรียนคนนี้หมดแล้ว กรุณาเพิ่มเวลาก่อนคืนสถานะ",
+  ATTEMPT_LOCKED: "ข้อสอบถูกล็อกอยู่",
+  ATTEMPT_SUSPENDED: "การสอบถูกระงับ",
+  ATTEMPT_SUBMITTED: "ส่งข้อสอบแล้ว",
+  ATTEMPT_CANCELLED: "การสอบนี้ถูกยกเลิก",
+  SESSION_REPLACED: "มีการเข้าสอบจากหน้าต่างหรืออุปกรณ์อื่น หน้านี้จึงใช้ต่อไม่ได้",
+  UNLOCK_CODE_INVALID: "รหัสปลดล็อกไม่ถูกต้องหรือหมดอายุ",
+  UNLOCK_LIMIT_REACHED: "ใช้สิทธิ์ปลดล็อกครบแล้ว",
+  REASON_REQUIRED: "กรุณาระบุเหตุผล",
+  REASON_TOO_LONG: "เหตุผลยาวเกินไป",
+  EXTEND_MINUTES_INVALID: "เวลาที่เพิ่มต้องอยู่ระหว่าง 1–180 นาที",
   POLICY_MAX_UNLOCKS: "จำนวนครั้งปลดล็อกต้องอยู่ระหว่าง 0–3",
   POLICY_CODE_TTL: "อายุรหัสปลดล็อกต้องอยู่ระหว่าง 60–900 วินาที",
   POLICY_ISSUERS: "ผู้ออกรหัสปลดล็อกไม่ถูกต้อง",
@@ -82,3 +104,39 @@ export function toLocalInput(iso: string | null | undefined): string {
 export function fromLocalInput(value: string): string | null {
   return value ? `${value}:00+07:00` : null;
 }
+
+export const ATTEMPT_STATUS: Record<string, { label: string; tone: Tone }> = {
+  not_started: { label: "ยังไม่เข้าสอบ", tone: "neutral" },
+  in_progress: { label: "กำลังสอบ", tone: "info" },
+  locked: { label: "ถูกล็อก", tone: "pending" },
+  suspended: { label: "ถูกระงับ", tone: "danger" },
+  submitted: { label: "ส่งแล้ว", tone: "success" },
+  cancelled: { label: "ยกเลิก", tone: "neutral" },
+};
+
+/** Plain descriptions of recorded events. They say what was observed, never that someone cheated. */
+export const EVENT_TH: Record<string, string> = {
+  started: "เริ่มทำข้อสอบ",
+  resumed: "กลับเข้าสอบอีกครั้ง",
+  tab_hidden: "หน้าข้อสอบถูกซ่อน (สลับแท็บหรือย่อหน้าต่าง)",
+  window_blur: "หน้าต่างข้อสอบไม่ได้ถูกใช้งานอยู่",
+  fullscreen_exit: "ออกจากโหมดเต็มจอ",
+  heartbeat_gap: "ขาดการเชื่อมต่อนานกว่ากำหนด",
+  session_takeover: "มีการเข้าสอบจากหน้าต่างหรืออุปกรณ์อื่น",
+  locked: "ระบบล็อกข้อสอบ",
+  suspended: "ระบบระงับการสอบ",
+  code_issued: "ครูออกรหัสปลดล็อก",
+  unlock_failed: "กรอกรหัสปลดล็อกไม่ถูกต้อง",
+  unlocked: "ปลดล็อกสำเร็จ",
+  reinstated: "ฝ่ายวิชาการคืนสถานะการสอบ",
+  time_extended: "ฝ่ายวิชาการเพิ่มเวลาสอบ",
+  submitted: "ส่งข้อสอบ",
+  cancelled: "การสอบถูกยกเลิก",
+};
+
+export const SUBMIT_REASON_TH: Record<string, string> = {
+  student: "นักเรียนส่งเอง",
+  timeout: "หมดเวลา ระบบส่งให้",
+  exam_closed: "ครูปิดการสอบ",
+  admin: "ฝ่ายวิชาการรับคำตอบ",
+};

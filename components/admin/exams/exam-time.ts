@@ -27,4 +27,4 @@ export function windowText(
 }
 
 /** EXAM_STATUS uses the tone name "brand"; Badge calls the same colour "info". */
-export const badgeTone = (tone: "neutral" | "brand" | "success" | "pending" | "danger") => (tone === "brand" ? "info" : tone);
+export const badgeTone = (tone: "neutral" | "info" | "success" | "pending" | "danger") => tone;

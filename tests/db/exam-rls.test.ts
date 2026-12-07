@@ -101,7 +101,7 @@ describe("student with a real JWT against the Data API", () => {
     expect(error).toBeNull();
     expect(data).toHaveLength(1);
     expect(Object.keys(data[0]).sort()).toEqual(
-      ["closes_at", "duration_minutes", "id", "item_count", "opens_at", "server_now", "subject_name", "title"],
+      ["attempt_id", "attempt_status", "closes_at", "duration_minutes", "exam_status", "id", "item_count", "opens_at", "server_now", "subject_name", "title"],
     );
     expect(JSON.stringify(data)).not.toMatch(/ตัวเลือก|แนวคำตอบ|เกณฑ์|correct|rubric|model_answer/);
   });
