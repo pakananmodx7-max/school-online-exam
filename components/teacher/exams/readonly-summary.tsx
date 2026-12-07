@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, errorText } from "@/lib/client/api";
 import { formatDateTime } from "@/lib/exams/labels";
 import type { ExamDetail } from "@/lib/exams/types";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Card } from "@/components/ui/layout";
 import { Alert } from "@/components/ui/states";
@@ -46,6 +46,13 @@ export function ReadOnlySummary({ exam, onReopened }: { exam: ExamDetail; onReop
       ) : (
         <Alert tone="info">ข้อสอบนี้ปิดการสอบแล้ว แก้ไขไม่ได้</Alert>
       )}
+      {exam.status === "approved" || exam.status === "closed" || exam.status === "cancelled" ? (
+        <div>
+          <LinkButton href={`/teacher/exams/${exam.id}/monitor`} icon="shield">
+            ควบคุมการสอบ
+          </LinkButton>
+        </div>
+      ) : null}
       {error ? <Alert tone="error">{error}</Alert> : null}
 
       <Card

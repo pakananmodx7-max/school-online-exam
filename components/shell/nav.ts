@@ -19,6 +19,7 @@ export const ADMIN_NAV: NavGroup[] = [
     title: "ข้อสอบ",
     items: [
       { href: "/admin/exams", label: "อนุมัติและตารางสอบ", icon: "calendar" },
+      { href: "/admin/control", label: "ควบคุมการสอบ", icon: "shield" },
       { href: "/admin/settings/exam-policy", label: "นโยบายปลดล็อก", icon: "key" },
     ],
   },

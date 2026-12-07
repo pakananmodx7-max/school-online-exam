@@ -155,7 +155,7 @@ export function ExamsList() {
                             <p className="mt-1 whitespace-pre-wrap break-words text-danger-700">เหตุผล: {e.return_reason}</p>
                           ) : null}
                         </td>
-                        <td data-label="ดำเนินการ" className={tdCls}>
+                        <td data-label="ดำเนินการ" className={`${tdCls} space-x-2 space-y-2`}>
                           <LinkButton
                             href={`/teacher/exams/${e.id}`}
                             variant={editable ? "primary" : "secondary"}
@@ -163,6 +163,11 @@ export function ExamsList() {
                           >
                             {editable ? "แก้ไข" : "ดูรายละเอียด"}
                           </LinkButton>
+                          {e.status === "approved" || e.status === "closed" || e.status === "cancelled" ? (
+                            <LinkButton href={`/teacher/exams/${e.id}/monitor`} variant="secondary" size="sm">
+                              ควบคุมการสอบ
+                            </LinkButton>
+                          ) : null}
                         </td>
                       </tr>
                     );

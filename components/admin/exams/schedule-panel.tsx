@@ -1,4 +1,5 @@
 import { Badge } from "@/components/ui/badge";
+import { LinkButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/states";
 import { tableCls, tableWrap, tbodyCls, tdCls, thCls, theadCls } from "@/components/ui/styles";
 import { formatDateTime } from "@/lib/exams/labels";
@@ -45,7 +46,10 @@ export function SchedulePanel({ items, now }: { items: ExamListItem[]; now: numb
                       <td data-label="ห้องเรียน" className={`${tdCls} break-words`}>{e.classrooms.join(", ") || "—"}</td>
                       <td data-label="ครู" className={`${tdCls} break-words`}>{e.created_by_name ?? "—"}</td>
                       <td data-label="สถานะ" className={tdCls}><Badge tone={state.tone}>{state.label}</Badge></td>
-                      <td data-label="" className={tdCls}><ReviewLink id={e.id} label="ดูรายละเอียด" variant="secondary" /></td>
+                      <td data-label="" className={`${tdCls} space-x-2 space-y-2`}>
+                        <ReviewLink id={e.id} label="ดูรายละเอียด" variant="secondary" />
+                        <LinkButton href={`/teacher/exams/${e.id}/monitor`} variant="secondary" size="sm">ควบคุมการสอบ</LinkButton>
+                      </td>
                     </tr>
                   );
                 })}

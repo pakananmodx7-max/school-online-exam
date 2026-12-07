@@ -4,7 +4,7 @@ import { badgeTone } from "./exam-time";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { PageHeader } from "@/components/ui/layout";
 import { Alert, ErrorState, LoadingState } from "@/components/ui/states";
@@ -96,6 +96,9 @@ export function ExamReview({ id }: { id: string }) {
         actions={
           <>
             <Badge tone={badgeTone(status.tone)}>{status.label}</Badge>
+            {exam.status === "approved" || exam.status === "closed" || exam.status === "cancelled" ? (
+              <LinkButton href={`/teacher/exams/${exam.id}/monitor`} variant="secondary">ควบคุมการสอบ</LinkButton>
+            ) : null}
             {exam.status === "approved" ? (
               <Button variant="dangerOutline" onClick={() => setDialog("reopen")}>ยกเลิกการอนุมัติ</Button>
             ) : null}
