@@ -40,3 +40,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# load test state (passwords of fake accounts) and results
+/loadtest/.data/
+/loadtest/results/
