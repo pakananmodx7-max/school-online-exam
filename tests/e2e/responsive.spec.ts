@@ -141,6 +141,10 @@ test.beforeAll(async ({ browser }) => {
   PAGES.teacher.push(`/teacher/exams/${openExamId}/readiness`, `/teacher/exams/${doneExamId}/grading`);
   PAGES.academic_admin.push(`/teacher/exams/${openExamId}/readiness`, `/teacher/exams/${doneExamId}/grading`);
   PAGES.student.push("/student/device-check", `/student/exams/${doneExamId}/result`);
+  // Day 5 pages: reports with real rows, and the audit log.
+  const reports = ["/teacher/reports", `/teacher/reports/exams/${doneExamId}`, `/teacher/reports/subjects/${subjectId}`, `/teacher/reports/students/${users.student.id}`];
+  PAGES.teacher.push(...reports);
+  PAGES.academic_admin.push(...reports, "/admin/audit");
   await teacher.close();
   await admin.close();
 });

@@ -10,7 +10,7 @@ import { Alert } from "@/components/ui/states";
 import { tableCls, tableWrap, tbodyCls, tdCls, thCls, theadCls } from "@/components/ui/styles";
 import { useToast } from "@/components/ui/toast";
 
-type Row = { student_code: string; full_name: string; classroom: string; grade_level: string; exists: boolean };
+type Row = { student_code: string; full_name: string; classroom: string; grade_level: string; seat_no?: number | null; exists: boolean };
 type Validation = {
   total_rows: number;
   valid_rows: number;
@@ -22,6 +22,15 @@ type CommitResult = {
   status: "created" | "exists" | "error";
   temporary_password?: string;
   message?: string;
+  seat_error?: "SEAT_DUPLICATE" | "SEAT_NOT_SET";
+};
+
+const FIELD_TH: Record<string, string> = {
+  student_code: "รหัสนักเรียน",
+  full_name: "ชื่อ-นามสกุล",
+  classroom: "ห้อง",
+  grade_level: "ระดับชั้น",
+  seat_no: "เลขที่",
 };
 
 const BATCH = 50;
@@ -113,6 +122,7 @@ export function ImportWizard() {
         full_name: x.full_name,
         classroom: x.classroom,
         grade_level: x.grade_level,
+        ...(x.seat_no != null ? { seat_no: x.seat_no } : {}),
       }));
       const r = await api<{ results: CommitResult[] }>("/api/admin/users/import/commit", {
         body: { academic_year: yearNum, rows: batch },
@@ -154,13 +164,16 @@ export function ImportWizard() {
 
   const counts = { created: 0, exists: 0, error: 0 };
   for (const r of results) counts[r.status] += 1;
+  const hasSeats = rows.some((x) => x.seat_no != null);
+  const seatDup = results.filter((r) => r.seat_error === "SEAT_DUPLICATE").map((r) => r.student_code);
+  const seatFail = results.filter((r) => r.seat_error === "SEAT_NOT_SET").map((r) => r.student_code);
   const rowByCode = new Map(rows.map((x) => [x.student_code, x]));
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="นำเข้ารายชื่อนักเรียนจาก Excel"
-        description="ดาวน์โหลดแม่แบบ กรอกรายชื่อ แล้วอัปโหลดเพื่อตรวจสอบก่อนนำเข้า"
+        description="ดาวน์โหลดแม่แบบ กรอกรายชื่อ แล้วอัปโหลดเพื่อตรวจสอบก่อนนำเข้า ไฟล์อาจมีคอลัมน์เพิ่มเติม seat_no (เลขที่) ซึ่งไม่บังคับ และเลขที่ต้องไม่ซ้ำกันภายในห้องเดียวกัน"
         actions={
           <LinkButton href="/api/admin/users/import/template" download variant="secondary" icon="download">
             ดาวน์โหลดแม่แบบ (.xlsx)
@@ -247,7 +260,7 @@ export function ImportWizard() {
                     {validation.errors.map((er, i) => (
                       <tr key={i}>
                         <td data-label="แถว" className={tdCls}>{er.row}</td>
-                        <td data-label="ช่อง" className={tdCls}>{er.field}</td>
+                        <td data-label="ช่อง" className={tdCls}>{FIELD_TH[er.field] ?? er.field}</td>
                         <td data-label="ข้อความ" className={tdCls}>{er.message}</td>
                       </tr>
                     ))}
@@ -269,6 +282,7 @@ export function ImportWizard() {
                       <th scope="col" className={thCls}>ชื่อ-นามสกุล</th>
                       <th scope="col" className={thCls}>ห้อง</th>
                       <th scope="col" className={thCls}>ระดับชั้น</th>
+                      {hasSeats ? <th scope="col" className={thCls}>เลขที่</th> : null}
                       <th scope="col" className={thCls}>หมายเหตุ</th>
                     </tr>
                   </thead>
@@ -279,6 +293,7 @@ export function ImportWizard() {
                         <td data-label="ชื่อ-นามสกุล" className={tdCls}>{x.full_name}</td>
                         <td data-label="ห้อง" className={tdCls}>{x.classroom}</td>
                         <td data-label="ระดับชั้น" className={tdCls}>{x.grade_level}</td>
+                        {hasSeats ? <td data-label="เลขที่" className={tdCls}>{x.seat_no ?? "—"}</td> : null}
                         <td data-label="หมายเหตุ" className={tdCls}>
                           {x.exists ? <Badge tone="pending">มีบัญชีแล้ว (จะอัปเดตห้องเท่านั้น)</Badge> : ""}
                         </td>
@@ -344,6 +359,18 @@ export function ImportWizard() {
                   <Button icon="download" className="mt-3" onClick={downloadCsv} disabled={counts.created === 0}>
                     ดาวน์โหลดรหัสผ่าน (CSV)
                   </Button>
+                </Alert>
+              ) : null}
+              {seatDup.length > 0 ? (
+                <Alert tone="pending">
+                  <p className="font-medium">สร้างบัญชีแล้ว แต่ยังไม่ได้บันทึกเลขที่ เพราะเลขที่ซ้ำกับนักเรียนคนอื่นในห้อง</p>
+                  <p className="mt-1 break-words">รหัสนักเรียน: {seatDup.join(", ")}</p>
+                </Alert>
+              ) : null}
+              {seatFail.length > 0 ? (
+                <Alert tone="pending">
+                  <p className="font-medium">สร้างบัญชีแล้ว แต่ยังไม่ได้บันทึกเลขที่ เพราะเกิดข้อผิดพลาด</p>
+                  <p className="mt-1 break-words">รหัสนักเรียน: {seatFail.join(", ")}</p>
                 </Alert>
               ) : null}
               <div className={`${tableWrap} max-h-[32rem] overflow-y-auto`}>

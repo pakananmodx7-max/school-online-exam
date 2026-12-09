@@ -23,8 +23,8 @@ export const GET = route<Ctx>(async (request: NextRequest, { params }) => {
   if (!format) return ok(data);
 
   const report = data as ExamScoreReport;
-  const name = `คะแนน-${report.exam.title}`;
+  const name = `exam-scores-${report.exam.subject_code}-${id.slice(0, 8)}`;
   if (format === "xlsx") return fileResponse(await toXlsx([examReportTable(report), examClassroomTable(report)]), format, name);
   const byClassroom = request.nextUrl.searchParams.get("view") === "classrooms";
-  return fileResponse(toCsv(byClassroom ? examClassroomTable(report) : examReportTable(report)), format, byClassroom ? `สรุปรายห้อง-${report.exam.title}` : name);
+  return fileResponse(toCsv(byClassroom ? examClassroomTable(report) : examReportTable(report)), format, byClassroom ? `${name}-classrooms` : name);
 });

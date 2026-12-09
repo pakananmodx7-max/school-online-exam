@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorText } from "@/lib/client/api";
 import type { GradingOverview, GradingState, GradingStudent } from "@/lib/exams/types";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/layout";
 import { Alert, EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { needsGrading } from "./format";
@@ -68,9 +68,14 @@ export function GradingScreen({ examId }: { examId: string }) {
       <PageHeader
         title={`ตรวจข้อสอบ: ${exam.title}`}
         actions={
-          <Button variant="secondary" size="sm" onClick={() => void load()} busy={refreshing} busyLabel="รีเฟรช">
-            รีเฟรช
-          </Button>
+          <>
+            <LinkButton href={`/teacher/reports/exams/${exam.id}`} variant="secondary" size="sm">
+              รายงานคะแนน
+            </LinkButton>
+            <Button variant="secondary" size="sm" onClick={() => void load()} busy={refreshing} busyLabel="รีเฟรช">
+              รีเฟรช
+            </Button>
+          </>
         }
       />
       {loadError ? (

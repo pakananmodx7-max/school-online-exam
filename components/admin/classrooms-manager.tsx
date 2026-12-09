@@ -10,6 +10,7 @@ import { Card, PageHeader } from "@/components/ui/layout";
 import { Alert, EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { tableCls, tableWrap, tbodyCls, tdCls, thCls, theadCls } from "@/components/ui/styles";
 import { useToast } from "@/components/ui/toast";
+import { SeatNumbersDialog } from "./seat-numbers-dialog";
 
 type Classroom = { id: string; name: string; grade_level: string; academic_year: number; student_count: number };
 type Loaded = { key: number; items?: Classroom[]; error?: string };
@@ -279,7 +280,7 @@ function ClassroomForm({
   );
 }
 
-type Member = { id: string; full_name: string; student_code: string | null; is_active: boolean };
+type Member = { id: string; full_name: string; student_code: string | null; is_active: boolean; seat_no: number | null };
 type MembersLoaded = { key: number; items?: Member[]; error?: string };
 
 function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: () => void }) {
@@ -289,6 +290,7 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<Member | null>(null);
+  const [seating, setSeating] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -326,7 +328,14 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
 
   return (
     <div className="space-y-3">
-      <h3 className="text-sm font-semibold">รายชื่อนักเรียนในห้อง {classroom.name}</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">รายชื่อนักเรียนในห้อง {classroom.name}</h3>
+        {loaded?.items && loaded.items.length > 0 ? (
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => setSeating(true)}>
+            กำหนดเลขที่
+          </Button>
+        ) : null}
+      </div>
       {loading && !loaded?.items ? <LoadingState label="กำลังโหลดรายชื่อนักเรียน…" /> : null}
       {!loading && loaded?.error ? (
         <ErrorState message={loaded.error} onRetry={() => setReload((n) => n + 1)} />
@@ -345,6 +354,7 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
             <caption className="sr-only">นักเรียนในห้อง {classroom.name}</caption>
             <thead className={theadCls}>
               <tr>
+                <th scope="col" className={thCls}>เลขที่</th>
                 <th scope="col" className={thCls}>รหัสนักเรียน</th>
                 <th scope="col" className={thCls}>ชื่อ-นามสกุล</th>
                 <th scope="col" className={thCls}>สถานะ</th>
@@ -354,6 +364,7 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
             <tbody className={tbodyCls}>
               {loaded.items.map((m) => (
                 <tr key={m.id}>
+                  <td data-label="เลขที่" className={tdCls}>{m.seat_no ?? "—"}</td>
                   <td data-label="รหัสนักเรียน" className={tdCls}>{m.student_code ?? "-"}</td>
                   <td data-label="ชื่อ-นามสกุล" className={tdCls}>{m.full_name}</td>
                   <td data-label="สถานะ" className={tdCls}>
@@ -371,6 +382,15 @@ function Members({ classroom, onChanged }: { classroom: Classroom; onChanged: ()
             </tbody>
           </table>
         </div>
+      ) : null}
+      {seating && loaded?.items ? (
+        <SeatNumbersDialog
+          classroomId={classroom.id}
+          classroomName={classroom.name}
+          members={loaded.items}
+          onClose={() => setSeating(false)}
+          onSaved={() => setReload((n) => n + 1)}
+        />
       ) : null}
       <ConfirmDialog
         open={removing !== null}

@@ -20,5 +20,5 @@ export const GET = route<Ctx>(async (request: NextRequest, { params }) => {
 
   const report = data as SubjectScoreReport;
   const table = subjectReportTable(report);
-  return fileResponse(format === "xlsx" ? await toXlsx([table]) : toCsv(table), format, `รายวิชา-${report.subject.code}`);
+  return fileResponse(format === "xlsx" ? await toXlsx([table]) : toCsv(table), format, `subject-scores-${report.subject.code}`);
 });

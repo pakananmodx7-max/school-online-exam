@@ -3,8 +3,7 @@ import type { IconName } from "@/components/ui/icons";
 export type NavItem = { href: string; label: string; icon: IconName };
 export type NavGroup = { title?: string; items: NavItem[] };
 
-// Only pages that exist are listed. Grading and report entries are added by
-// the modules that implement them (see docs/07).
+// Only pages that exist are listed.
 export const ADMIN_NAV: NavGroup[] = [
   { items: [{ href: "/admin", label: "ภาพรวม", icon: "home" }] },
   {
@@ -23,6 +22,13 @@ export const ADMIN_NAV: NavGroup[] = [
       { href: "/admin/settings/exam-policy", label: "นโยบายปลดล็อก", icon: "key" },
     ],
   },
+  {
+    title: "รายงานและการตรวจสอบ",
+    items: [
+      { href: "/teacher/reports", label: "รายงานคะแนน", icon: "clipboard" },
+      { href: "/admin/audit", label: "บันทึกการใช้งาน", icon: "shield" },
+    ],
+  },
   { title: "ข้อมูลพื้นฐาน", items: [{ href: "/admin/subjects", label: "รายวิชา", icon: "book" }] },
   { title: "มุมมองอื่น", items: [{ href: "/teacher", label: "หน้าของครู", icon: "clipboard" }] },
 ];
@@ -38,6 +44,7 @@ export function teacherNav(isAdmin: boolean): NavGroup[] {
         { href: "/teacher/questions/import", label: "นำเข้าข้อสอบ", icon: "upload" },
       ],
     },
+    { title: "ผลสอบ", items: [{ href: "/teacher/reports", label: "รายงานคะแนน", icon: "clipboard" }] },
   ];
   if (isAdmin) groups.push({ title: "มุมมองอื่น", items: [{ href: "/admin", label: "ฝ่ายวิชาการ", icon: "shield" }] });
   return groups;

@@ -126,12 +126,16 @@ export async function toXlsx(tables: Table[]): Promise<Uint8Array> {
   return new Uint8Array((await workbook.xlsx.writeBuffer()) as ArrayBuffer);
 }
 
+/**
+ * The file name is plain ASCII on purpose: a Thai name in the header made
+ * Chromium fall back to the name "download" with no extension in testing.
+ */
 export function fileResponse(body: Uint8Array, format: ExportFormat, name: string): Response {
-  const ascii = name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "report";
+  const ascii = name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "report";
   return new Response(body as BodyInit, {
     headers: {
       "Content-Type": format === "csv" ? "text/csv; charset=utf-8" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${ascii}.${format}"; filename*=UTF-8''${encodeURIComponent(`${name}.${format}`)}`,
+      "Content-Disposition": `attachment; filename="${ascii}.${format}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },

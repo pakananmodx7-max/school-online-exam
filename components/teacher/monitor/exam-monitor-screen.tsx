@@ -165,6 +165,9 @@ export function ExamMonitorScreen({ examId }: { examId: string }) {
         <LinkButton href={`/teacher/exams/${exam.id}/grading`} variant="secondary" size="sm">
           ตรวจข้อสอบและประกาศผล
         </LinkButton>
+        <LinkButton href={`/teacher/reports/exams/${exam.id}`} variant="secondary" size="sm">
+          รายงานคะแนน
+        </LinkButton>
       </nav>
       <PageHeader
         title={`ควบคุมการสอบ: ${exam.title}`}
