@@ -30,6 +30,7 @@ const refused = async (client: SupabaseClient, fn: string, args: Record<string, 
   return error!;
 };
 
+const current = async (t: { attemptId: string }) => (await sql<{ session_id: string }>("select session_id from public.attempts where id = $1", [t.attemptId]))[0].session_id;
 type Taker = { user: TestUser; client: SupabaseClient; attemptId: string; session: string };
 type Item = { id: string; type: string; points: string; correct_option_id: string | null; options: { id: string }[] };
 
@@ -62,7 +63,7 @@ async function take(e: Exam, user: TestUser, options: { essay?: string | null; c
   }));
   if (options.essay !== null) answers.push({ item_id: e.essay.id, text: options.essay ?? "คำตอบอัตนัยของนักเรียน", seq: 1 });
   expect((await rpc(t.client, "sync_attempt", { p_attempt_id: t.attemptId, p_session_id: t.session, p_answers: answers })).ok).toBe(true);
-  expect((await rpc(t.client, "submit_attempt", { p_attempt_id: t.attemptId, p_idempotency_key: uuid() })).status).toBe("submitted");
+  expect((await rpc(t.client, "submit_attempt", { p_attempt_id: t.attemptId, p_session_id: t.session, p_idempotency_key: uuid() })).status).toBe("submitted");
   return t;
 }
 const grade = (client: SupabaseClient, t: Taker, e: Exam, points: number | null, extra: Record<string, unknown> = {}) =>
@@ -136,7 +137,7 @@ describe("refresh and re-entry policy, enforced by the server", () => {
     await past(t);
     expect((await rpc(t.client, "start_attempt", { p_exam_id: e.id })).status).toBe("locked");
     const { code } = await rpc(proctor, "issue_unlock_code", { p_attempt_id: t.attemptId });
-    expect((await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_code: code })).status).toBe("in_progress");
+    expect((await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_session_id: await current(t), p_code: code })).status).toBe("in_progress");
 
     expect((await rpc(t.client, "start_attempt", { p_exam_id: e.id })).status).toBe("suspended");
     // A suspended student looking at the page again changes nothing.
@@ -169,12 +170,12 @@ describe("refresh and re-entry policy, enforced by the server", () => {
 
     // Noise that changes nothing stops being stored; the table cannot be filled.
     const before = (await events(t)).length;
-    for (let i = 0; i < 5; i++) await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_code: "000000" });
+    for (let i = 0; i < 5; i++) await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_session_id: await current(t), p_code: "000000" });
     for (let i = 0; i < 5; i++) await rpc(t.client, "report_violation", { p_attempt_id: t.attemptId, p_session_id: t.session, p_type: "tab_hidden", p_client_event_id: uuid() });
     expect((await events(t)).length).toBe(before);
     // What staff do is always recorded, and the unlock still works.
     const { code } = await rpc(owner, "issue_unlock_code", { p_attempt_id: t.attemptId });
-    const unlocked = await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_code: code });
+    const unlocked = await rpc(t.client, "redeem_unlock_code", { p_attempt_id: t.attemptId, p_session_id: await current(t), p_code: code });
     expect(unlocked.status).toBe("in_progress");
     expect((await events(t)).slice(-2)).toEqual(["code_issued", "unlocked"]);
     // And the next violation locks again.

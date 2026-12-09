@@ -145,7 +145,7 @@ export function ExamRunner({ examId }: { examId: string }) {
         go("entering");
         return;
       }
-      const r = await api<AttemptPaper>(`/api/student/attempts/${id}?session_id=${encodeURIComponent(sid)}`);
+      const r = await api<AttemptPaper>(`/api/student/attempts/${id}`, { headers: { "x-exam-session": sid } });
       if (!r.ok) {
         setLoadError(errorText(r.error));
         go("entering");
@@ -213,7 +213,9 @@ export function ExamRunner({ examId }: { examId: string }) {
   const unlock = async (code: string): Promise<string | null> => {
     if (!attemptId) return REASONS_TH.ATTEMPT_LOCKED;
     await enterFullscreen();
-    const r = await api<UnlockResult>(`/api/student/attempts/${attemptId}/unlock`, { body: { code } });
+    const r = await api<UnlockResult>(`/api/student/attempts/${attemptId}/unlock`, {
+      body: { session_id: sessionId ?? crypto.randomUUID(), code },
+    });
     if (!r.ok) return errorText(r.error);
     const d = r.data;
     if (d.ok && d.status === "in_progress" && d.session_id) {
@@ -262,7 +264,9 @@ export function ExamRunner({ examId }: { examId: string }) {
       return;
     }
     idempotencyKey.current ??= crypto.randomUUID();
-    const r = await api<SubmitResult>(`/api/student/attempts/${attemptId}/submit`, { body: { idempotency_key: idempotencyKey.current } });
+    const r = await api<SubmitResult>(`/api/student/attempts/${attemptId}/submit`, {
+      body: { session_id: sessionId ?? crypto.randomUUID(), idempotency_key: idempotencyKey.current },
+    });
     setSubmitBusy(false);
     if (!r.ok) {
       setSubmitError("ส่งข้อสอบไม่สำเร็จ กรุณากดยืนยันอีกครั้ง (ระบบจะไม่ส่งซ้ำ)");

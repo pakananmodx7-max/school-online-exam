@@ -27,16 +27,16 @@ async function pageFor(browser: Browser, user: TestUser) {
 }
 
 /** Calls the API from inside a signed-in page (the session cookie is Secure and httpOnly). */
-async function call<T = Record<string, unknown>>(page: Page, method: string, url: string, data?: unknown): Promise<{ status: number; data: T }> {
-  return page.evaluate(async ([m, u, d]) => {
+async function call<T = Record<string, unknown>>(page: Page, method: string, url: string, data?: unknown, extra: Record<string, string> = {}): Promise<{ status: number; data: T }> {
+  return page.evaluate(async ([m, u, d, h]) => {
     const response = await fetch(u as string, {
       method: m as string,
-      headers: d === undefined ? undefined : { "content-type": "application/json" },
+      headers: { ...(d === undefined ? {} : { "content-type": "application/json" }), ...(h as Record<string, string>) },
       body: d === undefined ? undefined : JSON.stringify(d),
     });
     const body = await response.json();
     return { status: response.status, data: body.data ?? body.error };
-  }, [method, url, data] as const) as Promise<{ status: number; data: T }>;
+  }, [method, url, data, extra] as const) as Promise<{ status: number; data: T }>;
 }
 
 const one = <T,>(sql: string, params: unknown[]) => withPg(async (db) => (await db.query(sql, params)).rows[0] as T);
@@ -156,7 +156,7 @@ test("exam flow: autosave, lock, three unlocks, suspension, reinstatement, submi
   // The lock is not a screen: while locked the server gives no questions and takes no answers.
   const sessionRow = await one<{ session_id: string; item: string }>(
     "select a.session_id, (select id::text from public.exam_items where exam_version_id = a.exam_version_id limit 1) item from public.attempts a where a.id = $1", [attemptId]);
-  const lockedPaper = await call<{ status: string; items?: unknown[] }>(student, "GET", `/api/student/attempts/${attemptId}?session_id=${sessionRow.session_id}`);
+  const lockedPaper = await call<{ status: string; items?: unknown[] }>(student, "GET", `/api/student/attempts/${attemptId}`, undefined, { "x-exam-session": sessionRow.session_id });
   expect(lockedPaper.data.status).toBe("locked");
   expect(lockedPaper.data.items ?? []).toHaveLength(0);
   const lockedSync = await call<{ ok: boolean; reason: string }>(student, "POST", `/api/student/attempts/${attemptId}/sync`, {

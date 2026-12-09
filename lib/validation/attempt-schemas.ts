@@ -27,8 +27,8 @@ export const violationSchema = z.object({
   client_event_id: uuid,
 });
 
-export const unlockSchema = z.object({ code: z.string().regex(/^[0-9]{6}$/) });
-export const submitSchema = z.object({ idempotency_key: uuid });
+export const unlockSchema = z.object({ session_id: uuid, code: z.string() });
+export const submitSchema = z.object({ session_id: uuid, idempotency_key: uuid });
 
 const reason = z.string().trim().min(3).max(1000);
 export const reasonSchema = z.object({ reason });

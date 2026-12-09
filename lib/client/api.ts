@@ -6,12 +6,12 @@ export type ApiResult<T> = { ok: true; data: T } | { ok: false; error: ApiFailur
 /** Same-origin JSON call to /api/**. Never throws; network errors become a failure. */
 export async function api<T>(
   path: string,
-  init?: { method?: string; body?: unknown; form?: FormData },
+  init?: { method?: string; body?: unknown; form?: FormData; headers?: Record<string, string> },
 ): Promise<ApiResult<T>> {
   try {
     const response = await fetch(path, {
       method: init?.method ?? (init?.body !== undefined || init?.form ? "POST" : "GET"),
-      headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers: { ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}), ...init?.headers },
       body: init?.form ?? (init?.body !== undefined ? JSON.stringify(init.body) : undefined),
       credentials: "same-origin",
       cache: "no-store",

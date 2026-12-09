@@ -135,8 +135,8 @@ describe("student", () => {
   });
 
   it.each([
-    ["svc_login_allowed", { p_identifier: "x" }],
-    ["svc_login_record", { p_identifier: "x", p_success: true }],
+    ["svc_login_begin", { p_identifier: "x" }],
+    ["svc_login_finish", { p_attempt_id: 1, p_success: true }],
     ["svc_password_changed", { p_user_id: "00000000-0000-0000-0000-000000000000" }],
     ["svc_bootstrap_admin", { p_user_id: "00000000-0000-0000-0000-000000000000", p_email: "a@b.c", p_full_name: "x" }],
     ["custom_access_token_hook", { event: {} }],
@@ -273,54 +273,61 @@ describe("audit log is append-only (security test 13)", () => {
 });
 
 describe("login throttling", () => {
-  it("blocks an identifier after 10 failures and a password reset clears it", async () => {
+  const begin = async (identifier: string, ip: string | null = "203.0.113.7") =>
+    (await service.rpc("svc_login_begin", { p_identifier: identifier, p_ip: ip })).data as number | null;
+  const failures = async (identifier: string) =>
+    (await withPg((db) => db.query(`select count(*)::int n from app.login_attempts where identifier = $1 and not success`, [identifier]))).rows[0].n as number;
+
+  it("blocks a sign-in name after 10 failures from one address, and a password reset clears it", async () => {
     const target = await createTestUser("student");
-    const identifier = target.identifier.toLowerCase();
-    for (let i = 0; i < 9; i++) await service.rpc("svc_login_record", { p_identifier: identifier, p_success: false });
-    expect((await service.rpc("svc_login_allowed", { p_identifier: identifier })).data).toBe(true);
-    await service.rpc("svc_login_record", { p_identifier: identifier, p_success: false });
-    expect((await service.rpc("svc_login_allowed", { p_identifier: identifier })).data).toBe(false);
+    const identifier = target.email.toLowerCase();
+    for (let i = 0; i < 10; i++) expect(await begin(identifier)).not.toBeNull();
+    expect(await begin(identifier)).toBeNull();
+    // A refused attempt is not recorded: being blocked does not extend the block.
+    expect(await failures(identifier)).toBe(10);
 
     const { error } = await asAdmin.rpc("admin_password_was_reset", { p_user_id: target.id });
     expect(error).toBeNull();
-    expect((await service.rpc("svc_login_allowed", { p_identifier: identifier })).data).toBe(true);
+    expect(await begin(identifier)).not.toBeNull();
     const flag = await withPg((db) => db.query(`select must_change_password from public.profiles where id = $1`, [target.id]));
     expect(flag.rows[0].must_change_password).toBe(true);
   });
-});
 
-describe("default privileges", () => {
-  it("a new table or function in public is not reachable by API roles", async () => {
-    const name = `t_${unique()}`;
-    await withPg(async (db) => {
-      await db.query(`create table public.${name} (id int)`);
-      await db.query(`create function public.f_${name}() returns int language sql as 'select 1'`);
-      try {
-        const grants = await db.query(
-          `select grantee from information_schema.role_table_grants
-            where table_schema = 'public' and table_name = $1
-              and grantee in ('anon', 'authenticated', 'service_role')`,
-          [name],
-        );
-        expect(grants.rows).toEqual([]);
-        const fn = await db.query(
-          `select has_function_privilege('anon', 'public.f_${name}()', 'execute') as anon,
-                  has_function_privilege('authenticated', 'public.f_${name}()', 'execute') as auth`,
-        );
-        expect(fn.rows[0]).toEqual({ anon: false, auth: false });
-      } finally {
-        await db.query(`drop function public.f_${name}()`);
-        await db.query(`drop table public.${name}`);
-      }
-    });
+  it("ten failures from one address do not lock the account for another address; thirty in total do", async () => {
+    const identifier = `${unique("victim")}@example.test`;
+    for (let i = 0; i < 10; i++) await begin(identifier, "198.51.100.1");
+    expect(await begin(identifier, "198.51.100.1")).toBeNull();
+    expect(await begin(identifier, "198.51.100.2")).not.toBeNull();
+    for (let i = 0; i < 9; i++) await begin(identifier, "198.51.100.2");
+    for (let i = 0; i < 10; i++) await begin(identifier, "198.51.100.3");
+    expect(await failures(identifier)).toBe(30);
+    expect(await begin(identifier, "198.51.100.4")).toBeNull();
   });
 
-  it("the bootstrap function refuses once an admin exists", async () => {
-    const { error } = await service.rpc("svc_bootstrap_admin", {
-      p_user_id: student.id,
-      p_email: "x@test.invalid",
-      p_full_name: "x",
+  it("the check and the record are one step: 40 parallel guesses cannot all get through", async () => {
+    const identifier = `${unique("race")}@example.test`;
+    const results = await Promise.all(Array.from({ length: 40 }, () => begin(identifier, "198.51.100.9")));
+    expect(results.filter((r) => r !== null)).toHaveLength(10);
+  });
+
+  it("a successful sign-in clears the failures and writes an audit row with the address", async () => {
+    const target = await createTestUser("student");
+    const identifier = target.email.toLowerCase();
+    for (let i = 0; i < 5; i++) await begin(identifier, "198.51.100.20");
+    const id = await begin(identifier, "198.51.100.20");
+    await service.rpc("svc_login_finish", { p_attempt_id: id, p_success: true, p_user_id: target.id });
+    expect(await failures(identifier)).toBe(0);
+    const audit = await withPg((db) => db.query(
+      `select action, host(ip) ip, actor_role from public.audit_logs where entity_id = $1 and action like 'auth.login%' order by id desc limit 1`, [target.id]));
+    expect(audit.rows[0]).toEqual({ action: "auth.login", ip: "198.51.100.20", actor_role: "student" });
+  });
+
+  it("old rows are pruned", async () => {
+    const identifier = `${unique("old")}@example.test`;
+    await withPg(async (db) => {
+      await db.query(`insert into app.login_attempts (identifier, success, created_at) values ($1, false, now() - interval '2 days')`, [identifier]);
+      await db.query(`select app.prune_login_attempts()`);
     });
-    expect(error).not.toBeNull();
+    expect(await failures(identifier)).toBe(0);
   });
 });

@@ -14,8 +14,9 @@ type Ctx = { params: Promise<{ id: string }> };
 export const GET = route<Ctx>(async (request: NextRequest, { params }) => {
   const { supabase } = await requireRole(["student"]);
   const id = uuid.parse((await params).id);
-  const session = uuid.safeParse(request.nextUrl.searchParams.get("session_id"));
-  if (!session.success) throw new ApiError("VALIDATION_ERROR", "session_id is required");
+  // In a header, not the address: addresses end up in logs and browser history.
+  const session = uuid.safeParse(request.headers.get("x-exam-session"));
+  if (!session.success) throw new ApiError("VALIDATION_ERROR", "x-exam-session is required");
   const { data, error } = await supabase.rpc("get_attempt_paper", { p_attempt_id: id, p_session_id: session.data });
   if (error) throw dbError(error);
   return ok(data);

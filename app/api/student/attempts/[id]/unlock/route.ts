@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { dbError, ok, route } from "@/lib/api/handler";
+import { dbError, ok, parseJson, route } from "@/lib/api/handler";
 import { requireRole } from "@/lib/auth/session";
 import { unlockSchema } from "@/lib/validation/attempt-schemas";
 import { uuid } from "@/lib/validation/schemas";
@@ -10,10 +10,11 @@ type Ctx = { params: Promise<{ id: string }> };
 export const POST = route<Ctx>(async (request: NextRequest, { params }) => {
   const { supabase } = await requireRole(["student"]);
   const id = uuid.parse((await params).id);
-  const parsed = unlockSchema.safeParse(await request.json().catch(() => null));
-  // A malformed code is still a failed try: let the database count it.
-  const code = parsed.success ? parsed.data.code : "";
-  const { data, error } = await supabase.rpc("redeem_unlock_code", { p_attempt_id: id, p_code: code });
+  const body = await parseJson(request, unlockSchema);
+  // A malformed code is still a failed try: the database checks the format and counts it.
+  const { data, error } = await supabase.rpc("redeem_unlock_code", {
+    p_attempt_id: id, p_session_id: body.session_id, p_code: body.code.slice(0, 20),
+  });
   if (error) throw dbError(error);
   return ok(data);
 });

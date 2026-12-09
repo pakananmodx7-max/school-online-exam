@@ -12,6 +12,7 @@ let attemptId: string, session: string;
 
 const post = async (b: Browser, path: string, body: unknown = {}) => json(await b.request(path, { method: "POST", json: body }));
 const get = async (b: Browser, path: string) => json(await b.request(path));
+const paperOf = async (b: Browser, attempt: string, session: string) => json(await b.request(`/api/student/attempts/${attempt}`, { headers: { "x-exam-session": session } }));
 const zero = "00000000-0000-0000-0000-000000000000";
 const uuid = () => crypto.randomUUID();
 
@@ -41,7 +42,7 @@ describe("student takes the exam", () => {
   });
 
   it("the paper response has no key material and is not cacheable", async () => {
-    const response = await student.request(`/api/student/attempts/${attemptId}?session_id=${session}`);
+    const response = await student.request(`/api/student/attempts/${attemptId}`, { headers: { "x-exam-session": session } });
     expect(response.headers.get("cache-control")).toBe("no-store");
     const text = await response.text();
     expect(text).not.toMatch(/correct|is_correct|model_answer|rubric|แนวคำตอบลับ|เกณฑ์ลับ|score/);
@@ -52,7 +53,7 @@ describe("student takes the exam", () => {
   });
 
   it("autosave, then lock on a reported event, unlock with the teacher's code, and submit", async () => {
-    const paper = (await get(student, `/api/student/attempts/${attemptId}?session_id=${session}`)).data;
+    const paper = (await paperOf(student, attemptId, session)).data;
     const mcq = paper.items.find((i: { type: string }) => i.type === "mcq");
     const saved = await post(student, `/api/student/attempts/${attemptId}/sync`, { session_id: session, answers: [{ item_id: mcq.id, option_id: mcq.options[0].id, seq: 1 }] });
     expect(saved.data).toMatchObject({ ok: true, accepted: [{ item_id: mcq.id, seq: 1 }] });
@@ -61,7 +62,7 @@ describe("student takes the exam", () => {
     expect(locked.data).toMatchObject({ ok: true, status: "locked" });
     const refusedSave = await post(student, `/api/student/attempts/${attemptId}/sync`, { session_id: session, answers: [{ item_id: mcq.id, option_id: mcq.options[1].id, seq: 2 }] });
     expect(refusedSave.data).toMatchObject({ ok: false, reason: "ATTEMPT_LOCKED", accepted: [] });
-    expect((await get(student, `/api/student/attempts/${attemptId}?session_id=${session}`)).data.items).toBeNull();
+    expect((await paperOf(student, attemptId, session)).data.items).toBeNull();
 
     // The control screen shows the locked student to the teacher.
     const monitor = await get(teacher, `/api/teacher/exams/${exam.id}/monitor`);
@@ -77,9 +78,9 @@ describe("student takes the exam", () => {
     expect(code.data.code).toMatch(/^[0-9]{6}$/);
 
     // A classmate cannot use it; a malformed try is counted, not crashed.
-    expect((await post(classmate, `/api/student/attempts/${attemptId}/unlock`, { code: code.data.code })).status).toBe(404);
-    expect((await post(student, `/api/student/attempts/${attemptId}/unlock`, { code: "abc" })).data).toMatchObject({ ok: false, reason: "UNLOCK_CODE_INVALID" });
-    const unlocked = await post(student, `/api/student/attempts/${attemptId}/unlock`, { code: code.data.code });
+    expect((await post(classmate, `/api/student/attempts/${attemptId}/unlock`, { session_id: session, code: code.data.code })).status).toBe(404);
+    expect((await post(student, `/api/student/attempts/${attemptId}/unlock`, { session_id: session, code: "abc" })).data).toMatchObject({ ok: false, reason: "UNLOCK_CODE_INVALID" });
+    const unlocked = await post(student, `/api/student/attempts/${attemptId}/unlock`, { session_id: session, code: code.data.code });
     expect(unlocked.data).toMatchObject({ ok: true, status: "in_progress", unlocks_used: 1 });
     session = unlocked.data.session_id;
 
@@ -90,8 +91,8 @@ describe("student takes the exam", () => {
     expect((await get(outsider, `/api/teacher/attempts/${attemptId}/events`)).status).toBe(404);
 
     const key = uuid();
-    const first = await post(student, `/api/student/attempts/${attemptId}/submit`, { idempotency_key: key });
-    const second = await post(student, `/api/student/attempts/${attemptId}/submit`, { idempotency_key: key });
+    const first = await post(student, `/api/student/attempts/${attemptId}/submit`, { session_id: session, idempotency_key: key });
+    const second = await post(student, `/api/student/attempts/${attemptId}/submit`, { session_id: session, idempotency_key: key });
     expect(first.data).toMatchObject({ ok: true, status: "submitted", already_submitted: false });
     expect(second.data).toMatchObject({ ok: true, status: "submitted", already_submitted: true });
     expect(JSON.stringify(first.data)).not.toMatch(/score|points/);
@@ -163,11 +164,11 @@ describe("exam control", () => {
 describe("roles on the runtime routes", () => {
   const studentRoutes: [string, string, unknown?][] = [
     ["POST", `/api/student/exams/${zero}/attempt`, {}],
-    ["GET", `/api/student/attempts/${zero}?session_id=${zero}`],
+    ["GET", `/api/student/attempts/${zero}`],
     ["POST", `/api/student/attempts/${zero}/sync`, { session_id: zero, answers: [] }],
     ["POST", `/api/student/attempts/${zero}/violations`, { session_id: zero, type: "tab_hidden", client_event_id: zero }],
-    ["POST", `/api/student/attempts/${zero}/unlock`, { code: "123456" }],
-    ["POST", `/api/student/attempts/${zero}/submit`, { idempotency_key: zero }],
+    ["POST", `/api/student/attempts/${zero}/unlock`, { session_id: zero, code: "123456" }],
+    ["POST", `/api/student/attempts/${zero}/submit`, { session_id: zero, idempotency_key: zero }],
   ];
   it.each(studentRoutes)("%s %s: anonymous 401, teacher and admin 403", async (method, path, body) => {
     const { Browser: Anonymous } = await import("../helpers/http");

@@ -9,9 +9,12 @@ import { rosterCommitSchema, type RosterRow } from "@/lib/validation/schemas";
 type Classroom = { id: string; academic_year: number };
 type RowResult = {
   student_code: string;
+  student_id?: string;
   status: "created" | "exists" | "error";
   temporary_password?: string;
   message?: string;
+  /** The account is fine but its seat number was not saved (for example the number is taken). */
+  seat_error?: "SEAT_DUPLICATE" | "SEAT_NOT_SET";
 };
 
 async function ensureClassroom(supabase: SupabaseClient, row: RosterRow, year: number): Promise<Classroom> {
@@ -75,7 +78,7 @@ export const POST = route(async (request: NextRequest) => {
         const existingId = existing.get(row.student_code.toLowerCase());
         if (existingId) {
           await setStudentClassroom(supabase, existingId, classroom);
-          results[index] = { student_code: row.student_code, status: "exists" };
+          results[index] = { student_code: row.student_code, student_id: existingId, status: "exists" };
         } else {
           const created = await createAccount(supabase, {
             role: "student",
@@ -85,6 +88,7 @@ export const POST = route(async (request: NextRequest) => {
           await setStudentClassroom(supabase, created.id, classroom);
           results[index] = {
             student_code: row.student_code,
+            student_id: created.id,
             status: "created",
             temporary_password: created.temporaryPassword,
           };
@@ -100,5 +104,29 @@ export const POST = route(async (request: NextRequest) => {
   };
   await Promise.all(Array.from({ length: 4 }, worker));
 
-  return ok({ results });
+  // Seat numbers, one call per classroom so that a classroom is renumbered as a
+  // whole. A number held by a student outside this batch is refused by the
+  // database; the account is kept and the row says why the seat was not set.
+  for (const [name, classroom] of classrooms) {
+    const seats = body.rows
+      .map((row, index) => ({ row, result: results[index] }))
+      .filter(({ row, result }) => row.classroom === name && row.seat_no != null && result.status !== "error" && result.student_id);
+    if (seats.length === 0) continue;
+    const { error } = await supabase.rpc("set_seat_numbers", {
+      p_classroom_id: classroom.id,
+      p_seats: seats.map(({ row, result }) => ({ student_id: result.student_id, seat_no: row.seat_no })),
+    });
+    if (error) {
+      const duplicate = error.message === "SEAT_DUPLICATE";
+      for (const { result } of seats) {
+        result.seat_error = duplicate ? "SEAT_DUPLICATE" : "SEAT_NOT_SET";
+      }
+    }
+  }
+
+  return ok({
+    results: results.map((r) => ({
+      student_code: r.student_code, status: r.status, temporary_password: r.temporary_password, message: r.message, seat_error: r.seat_error,
+    })),
+  });
 });

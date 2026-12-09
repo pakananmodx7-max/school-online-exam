@@ -50,7 +50,10 @@ const sync = (s: Scene, answers: unknown[] = [], session = s.session) =>
 const violate = (s: Scene, type = "tab_hidden", session = s.session, id = uuid()) =>
   rpc(s.student, "report_violation", { p_attempt_id: s.attemptId, p_session_id: session, p_type: type, p_client_event_id: id });
 const issue = (s: Scene, client = owner) => rpc(client, "issue_unlock_code", { p_attempt_id: s.attemptId });
-const redeem = (s: Scene, code: string) => rpc(s.student, "redeem_unlock_code", { p_attempt_id: s.attemptId, p_code: code });
+/** The page session the attempt currently accepts (it changes on every entry and unlock). */
+const current = async (attemptId: string) => (await sql<{ session_id: string }>("select session_id from public.attempts where id = $1", [attemptId]))[0].session_id;
+const redeem = async (s: Scene, code: string) =>
+  rpc(s.student, "redeem_unlock_code", { p_attempt_id: s.attemptId, p_session_id: await current(s.attemptId), p_code: code });
 const answers = (s: Scene) =>
   sql("select exam_item_id, selected_option_id, essay_text, client_seq from public.attempt_answers where attempt_id = $1 order by exam_item_id", [s.attemptId]);
 const events = async (s: Scene) => (await sql<{ type: string }>("select type from public.attempt_events where attempt_id = $1 order by id", [s.attemptId])).map((e) => e.type);
@@ -190,7 +193,7 @@ describe("3–4. saving answers and repeated sends", () => {
     const [m1, m2] = items;
     await sync(s, [{ item_id: m1.id, option_id: m1.correct_option_id, seq: 30 }, { item_id: m2.id, option_id: m2.options.find((o) => o.id !== m2.correct_option_id)!.id, seq: 30 }]);
     const submitKey = uuid();
-    const results = await Promise.all(Array.from({ length: 20 }, () => s.student.rpc("submit_attempt", { p_attempt_id: s.attemptId, p_idempotency_key: submitKey })));
+    const results = await Promise.all(Array.from({ length: 20 }, () => s.student.rpc("submit_attempt", { p_attempt_id: s.attemptId, p_session_id: s.session, p_idempotency_key: submitKey })));
     expect(results.every((r) => r.error === null && r.data.ok && r.data.status === "submitted")).toBe(true);
     expect(results.filter((r) => r.data.already_submitted === false)).toHaveLength(1);
     for (const r of results) expect(JSON.stringify(r.data)).not.toMatch(/score|points|correct/);
@@ -460,7 +463,8 @@ describe("9–10. unlock codes", () => {
     const s = await scene();
     await violate(s);
     const { code } = await issue(s);
-    const results = await Promise.all(Array.from({ length: 20 }, () => s.student.rpc("redeem_unlock_code", { p_attempt_id: s.attemptId, p_code: code })));
+    const session = await current(s.attemptId);
+    const results = await Promise.all(Array.from({ length: 20 }, () => s.student.rpc("redeem_unlock_code", { p_attempt_id: s.attemptId, p_session_id: session, p_code: code })));
     expect(results.every((r) => r.error === null)).toBe(true);
     expect(results.filter((r) => r.data.ok)).toHaveLength(1);
     expect(await row(s)).toMatchObject({ status: "in_progress", unlock_count: 1 });
@@ -476,8 +480,8 @@ describe("9–10. unlock codes", () => {
       ["get_attempt_paper", { p_attempt_id: b.attemptId, p_session_id: b.session }],
       ["sync_attempt", { p_attempt_id: b.attemptId, p_session_id: b.session, p_answers: [] }],
       ["report_violation", { p_attempt_id: b.attemptId, p_session_id: b.session, p_type: "tab_hidden", p_client_event_id: uuid() }],
-      ["redeem_unlock_code", { p_attempt_id: b.attemptId, p_code: code }],
-      ["submit_attempt", { p_attempt_id: b.attemptId, p_idempotency_key: uuid() }],
+      ["redeem_unlock_code", { p_attempt_id: b.attemptId, p_session_id: b.session, p_code: code }],
+      ["submit_attempt", { p_attempt_id: b.attemptId, p_session_id: b.session, p_idempotency_key: uuid() }],
     ] as const) {
       expect((await refused(a.student, fn, args)).code, fn).toBe("P0002");
     }
@@ -506,7 +510,7 @@ describe("11–12. three unlocks, then suspension", () => {
     expect((await refused(admin, "issue_unlock_code", { p_attempt_id: s.attemptId })).message).toBe("ATTEMPT_NOT_LOCKED");
     expect(await sync(s, [{ item_id: m2.id, option_id: m2.correct_option_id, seq: 5 }])).toMatchObject({ ok: false, reason: "ATTEMPT_SUSPENDED", accepted: [] });
     expect((await paper(s)).items).toBeNull();
-    expect(await rpc(s.student, "submit_attempt", { p_attempt_id: s.attemptId, p_idempotency_key: uuid() })).toMatchObject({ ok: false, reason: "ATTEMPT_SUSPENDED" });
+    expect(await rpc(s.student, "submit_attempt", { p_attempt_id: s.attemptId, p_session_id: await current(s.attemptId), p_idempotency_key: uuid() })).toMatchObject({ ok: false, reason: "ATTEMPT_SUSPENDED" });
     expect(await rpc(s.student, "start_attempt", { p_exam_id: s.exam.id })).toMatchObject({ status: "suspended" });
     expect(await answers(s)).toEqual(saved);
     expect(await row(s)).toMatchObject({ status: "suspended", unlock_count: 3 });
@@ -700,7 +704,7 @@ describe("15. access without permission", () => {
       expect((await refused(client, "start_attempt", { p_exam_id: s.exam.id })).code).toBe("42501");
       expect((await refused(client, "sync_attempt", { p_attempt_id: s.attemptId, p_session_id: s.session, p_answers: [] })).code).toBe("42501");
       expect((await refused(client, "get_attempt_paper", { p_attempt_id: s.attemptId, p_session_id: s.session })).code).toBe("42501");
-      expect((await refused(client, "redeem_unlock_code", { p_attempt_id: s.attemptId, p_code: "123456" })).code).toBe("42501");
+      expect((await refused(client, "redeem_unlock_code", { p_attempt_id: s.attemptId, p_session_id: s.session, p_code: "123456" })).code).toBe("42501");
     }
     for (const [fn, args] of [
       ["set_exam_staff", { p_exam_id: s.exam.id, p_staff: [] }],

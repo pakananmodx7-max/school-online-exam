@@ -69,17 +69,17 @@ test.beforeAll(async ({ browser }) => {
     const page = await context.newPage();
     await signIn(page, user);
     await page.goto("/change-password");
-    const call = (method: string, url: string, data?: unknown) =>
-      page.evaluate(async ([m, u, d]) => {
+    const call = (method: string, url: string, data?: unknown, extra: Record<string, string> = {}) =>
+      page.evaluate(async ([m, u, d, h]) => {
         const response = await fetch(u as string, {
           method: m as string,
-          headers: d === undefined ? undefined : { "content-type": "application/json" },
+          headers: { ...(d === undefined ? {} : { "content-type": "application/json" }), ...(h as Record<string, string>) },
           body: d === undefined ? undefined : JSON.stringify(d),
         });
         const body = await response.json();
         if (!response.ok) throw new Error(`${m} ${u}: ${response.status} ${JSON.stringify(body)}`);
         return body.data;
-      }, [method, url, data] as const);
+      }, [method, url, data, extra] as const);
     return { call, close: () => context.close() };
   };
   const teacher = await session(users.teacher);
@@ -125,12 +125,12 @@ test.beforeAll(async ({ browser }) => {
   await teacher.call("POST", `/api/teacher/exams/${doneExamId}/submit`);
   await admin.call("POST", `/api/admin/exams/${doneExamId}/review`, { decision: "approve" });
   const started = await student.call("POST", `/api/student/exams/${doneExamId}/attempt`);
-  const paper = await student.call("GET", `/api/student/attempts/${started.attempt_id}?session_id=${started.session_id}`);
+  const paper = await student.call("GET", `/api/student/attempts/${started.attempt_id}`, undefined, { "x-exam-session": started.session_id });
   const answers = (paper.items as { id: string; type: string; options: { id: string }[] }[]).map((i) =>
     i.type === "mcq" ? { item_id: i.id, option_id: i.options[0].id, seq: 1 }
       : { item_id: i.id, text: "การสังเคราะห์ด้วยแสงสร้างน้ำตาลและออกซิเจน ซึ่งการหายใจระดับเซลล์นำไปใช้สร้างพลังงาน แล้วปล่อยคาร์บอนไดออกไซด์และน้ำกลับมาเป็นสารตั้งต้นของการสังเคราะห์ด้วยแสงอีกครั้ง", seq: 1 });
   await student.call("POST", `/api/student/attempts/${started.attempt_id}/sync`, { session_id: started.session_id, answers });
-  await student.call("POST", `/api/student/attempts/${started.attempt_id}/submit`, { idempotency_key: crypto.randomUUID() });
+  await student.call("POST", `/api/student/attempts/${started.attempt_id}/submit`, { session_id: started.session_id, idempotency_key: crypto.randomUUID() });
   await teacher.call("POST", `/api/teacher/exams/${doneExamId}/close`);
   const essayItem = (paper.items as { id: string; type: string }[]).find((i) => i.type === "essay")!;
   await teacher.call("PUT", `/api/teacher/attempts/${started.attempt_id}/grades/${essayItem.id}`, {

@@ -12,14 +12,14 @@ export const GET = route<Ctx>(async (_request, { params }) => {
   const id = uuid.parse((await params).id);
   const { data, error } = await supabase
     .from("classroom_students")
-    .select("profiles(id, full_name, student_code, is_active)")
+    .select("seat_no, profiles(id, full_name, student_code, is_active)")
     .eq("classroom_id", id);
   if (error) throw dbError(error);
   type P = { id: string; full_name: string; student_code: string; is_active: boolean };
   const items = (data || [])
-    .map((r) => r.profiles as unknown as P)
-    .filter(Boolean)
-    .sort((a, b) => a.student_code.localeCompare(b.student_code));
+    .filter((r) => r.profiles)
+    .map((r) => ({ ...(r.profiles as unknown as P), seat_no: r.seat_no as number | null }))
+    .sort((a, b) => (a.seat_no ?? 1000) - (b.seat_no ?? 1000) || a.student_code.localeCompare(b.student_code));
   return ok({ items });
 });
 

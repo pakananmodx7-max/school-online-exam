@@ -33,12 +33,12 @@ beforeAll(async () => {
   // The student answers everything and submits.
   const started = (await post(student, `/api/student/exams/${exam.id}/attempt`)).data;
   attemptId = started.attempt_id;
-  const paper = (await get(student, `/api/student/attempts/${attemptId}?session_id=${started.session_id}`)).data;
+  const paper = (await json(await student.request(`/api/student/attempts/${attemptId}`, { headers: { "x-exam-session": started.session_id } }))).data;
   const answers = paper.items.map((i: { id: string; type: string; options: { id: string }[] }) =>
     i.type === "mcq" ? { item_id: i.id, option_id: i.options[0].id, seq: 1 } : { item_id: i.id, text: "คำตอบอัตนัยผ่าน API", seq: 1 });
   essayItemId = paper.items.find((i: { type: string }) => i.type === "essay").id;
   expect((await post(student, `/api/student/attempts/${attemptId}/sync`, { session_id: started.session_id, answers })).data.ok).toBe(true);
-  expect((await post(student, `/api/student/attempts/${attemptId}/submit`, { idempotency_key: uuid() })).data.status).toBe("submitted");
+  expect((await post(student, `/api/student/attempts/${attemptId}/submit`, { session_id: started.session_id, idempotency_key: uuid() })).data.status).toBe("submitted");
 });
 
 describe("device check", () => {

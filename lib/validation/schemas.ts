@@ -75,6 +75,8 @@ export const rosterRowSchema = z.object({
   full_name: fullName,
   classroom: z.string().trim().min(1).max(50),
   grade_level: z.string().trim().min(1).max(20),
+  /** Seat number in the classroom (เลขที่). Optional; unique within a classroom. */
+  seat_no: z.number().int().min(1).max(999).nullish(),
 });
 export type RosterRow = z.infer<typeof rosterRowSchema>;
 

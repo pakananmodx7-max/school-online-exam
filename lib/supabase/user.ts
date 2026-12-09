@@ -10,12 +10,26 @@ export const sessionCookieOptions = {
   path: "/",
 };
 
+/**
+ * The browser's address as the hosting platform reports it. Vercel overwrites
+ * x-vercel-forwarded-for, x-real-ip and x-forwarded-for itself, so a client
+ * cannot choose them there. Cloudflare's header is believed only when the
+ * deployment says it sits behind Cloudflare (TRUST_CLOUDFLARE_IP=1), because
+ * otherwise anyone could send it.
+ */
+export function clientIp(h: Headers): string {
+  const first = (v: string | null) => (v || "").split(",")[0].trim();
+  return (
+    (process.env.TRUST_CLOUDFLARE_IP === "1" ? first(h.get("cf-connecting-ip")) : "") ||
+    first(h.get("x-vercel-forwarded-for")) ||
+    first(h.get("x-real-ip")) ||
+    first(h.get("x-forwarded-for"))
+  );
+}
+
 /** Browser address and user agent, forwarded to the database for audit rows only. */
 export function clientMetaHeaders(h: Headers): Record<string, string> {
-  const ip =
-    h.get("cf-connecting-ip") ||
-    (h.get("x-forwarded-for") || "").split(",")[0].trim() ||
-    "";
+  const ip = clientIp(h);
   const out: Record<string, string> = {};
   if (ip) out["x-exam-client-ip"] = ip;
   const ua = h.get("user-agent");

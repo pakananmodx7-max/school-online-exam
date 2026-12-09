@@ -11,7 +11,9 @@ export const POST = route<Ctx>(async (request: NextRequest, { params }) => {
   const { supabase } = await requireRole(["student"]);
   const id = uuid.parse((await params).id);
   const body = await parseJson(request, submitSchema);
-  const { data, error } = await supabase.rpc("submit_attempt", { p_attempt_id: id, p_idempotency_key: body.idempotency_key });
+  const { data, error } = await supabase.rpc("submit_attempt", {
+    p_attempt_id: id, p_session_id: body.session_id, p_idempotency_key: body.idempotency_key,
+  });
   if (error) throw dbError(error);
   return ok(data);
 });
